@@ -12,6 +12,7 @@ import { Compass, MapPin, Navigation, Route as RouteIcon } from 'lucide-react';
 import {
   COMPARTMENTS,
   calculateDistanceKm,
+  formatInr,
   getCompartmentMeta,
   getEffectiveUnitPrice,
   isListingAvailable,
@@ -438,7 +439,7 @@ export const LiveLocationMap: React.FC<LiveLocationMapProps> = ({
                         </p>
                         <p className="mt-1 text-xs text-slate-700 tabular-nums">
                           <span className="font-bold text-slate-950">
-                            ${selectedEffectivePrice.toFixed(2)}
+                            {formatInr(selectedEffectivePrice)}
                           </span>{' '}
                           / {selectedListing.unit} · {selectedListing.quantityAvailable} left
                         </p>
@@ -510,7 +511,7 @@ export const LiveLocationMap: React.FC<LiveLocationMapProps> = ({
                   <div>
                     <p className="text-slate-500">Resale Price</p>
                     <p className="mt-0.5 text-lg font-bold text-slate-900 tabular-nums">
-                      ${selectedEffectivePrice.toFixed(2)}
+                      {formatInr(selectedEffectivePrice)}
                       <span className="text-xs font-normal text-slate-500">
                         /{selectedListing.unit}
                       </span>
@@ -519,7 +520,7 @@ export const LiveLocationMap: React.FC<LiveLocationMapProps> = ({
                   <div>
                     <p className="text-slate-500">Market Benchmark</p>
                     <p className="mt-0.5 text-sm font-medium text-slate-400 line-through tabular-nums">
-                      ${selectedListing.marketPricePerUnit.toFixed(2)}/{selectedListing.unit}
+                      {formatInr(selectedListing.marketPricePerUnit)}/{selectedListing.unit}
                     </p>
                   </div>
                 </div>

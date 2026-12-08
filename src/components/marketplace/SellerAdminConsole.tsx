@@ -10,7 +10,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { COMPARTMENTS, getCompartmentMeta } from '../../marketplace/logic';
+import { COMPARTMENTS, formatInr, getCompartmentMeta } from '../../marketplace/logic';
 import {
   ConditionGrade,
   ListingStatus,
@@ -444,10 +444,10 @@ export const SellerAdminConsole: React.FC<SellerAdminConsoleProps> = ({
                         />
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-slate-700">Price ($)</label>
+                        <label className="block text-[11px] font-medium text-slate-700">Price (₹)</label>
                         <input
                           type="number"
-                          step="0.1"
+                          step="1"
                           min={0}
                           value={editPrice}
                           onChange={(e) => setEditPrice(Math.max(0, Number(e.target.value) || 0))}
@@ -520,7 +520,7 @@ export const SellerAdminConsole: React.FC<SellerAdminConsoleProps> = ({
                           </div>
                           <h3 className="mt-0.5 text-sm font-bold text-slate-900">{item.title}</h3>
                           <p className="mt-0.5 text-xs text-slate-600 tabular-nums">
-                            ${item.sellingPricePerUnit.toFixed(2)}/{item.unit} ·{' '}
+                            {formatInr(item.sellingPricePerUnit)}/{item.unit} ·{' '}
                             {item.quantityAvailable} {item.unit} left · {item.siteName}
                           </p>
                         </div>

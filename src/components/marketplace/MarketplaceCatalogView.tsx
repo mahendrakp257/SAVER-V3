@@ -1,28 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowDownRight,
   ArrowRight,
-  ArrowUpRight,
   Bell,
   Bookmark,
-  Building2,
   CheckCircle2,
-  Clock3,
-  Factory,
   Heart,
-  Leaf,
   MapPin,
   PackageCheck,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
+  Truck,
   X,
 } from 'lucide-react';
 import {
   COMPARTMENTS,
-  calculateImpactSummary,
+  estimateProjectBundleSavings,
   filterAndSortListings,
+  formatInr,
   getCompartmentMeta,
   isListingAvailable,
 } from '../../marketplace/logic';
@@ -31,7 +28,6 @@ import {
   Coordinates,
   MaterialListing,
   NearbyAlert,
-  ReservationRecord,
   SortMode,
 } from '../../marketplace/types';
 
@@ -167,11 +163,11 @@ export const SurplusListingCard: React.FC<ListingCardProps> = ({
       <div className="flex items-center justify-between border-t border-[#eff2f3] px-3.5 py-2.5">
         <div className="min-w-0 tabular-nums">
           <span className="font-display text-sm font-extrabold text-[#1b2c3d]">
-            ${effectiveUnitPrice.toFixed(2)}
+            {formatInr(effectiveUnitPrice)}
           </span>
           <span className="text-[10px] text-[#89949d]"> / {listing.unit}</span>
           <del className="ml-1.5 text-[10px] text-[#adb5bb]">
-            ${listing.marketPricePerUnit.toFixed(2)}
+            {formatInr(listing.marketPricePerUnit)}
           </del>
         </div>
 
@@ -190,7 +186,6 @@ export const SurplusListingCard: React.FC<ListingCardProps> = ({
 
 interface MarketplaceCatalogViewProps {
   listings: MaterialListing[];
-  reservations: ReservationRecord[];
   alerts: NearbyAlert[];
   savedIds: string[];
   searchQuery: string;
@@ -210,13 +205,10 @@ interface MarketplaceCatalogViewProps {
   onAlertCreated: (alert: NearbyAlert) => void;
   onOpenModal: (listing: MaterialListing, tab: 'reserve' | 'chat' | 'reviews') => void;
   onLocateOnMap: (listingId: string) => void;
-  onOpenImpactDashboard: () => void;
-  onOpenMapExplorer: () => void;
 }
 
 export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
   listings,
-  reservations,
   alerts,
   savedIds,
   searchQuery,
@@ -236,11 +228,10 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
   onAlertCreated,
   onOpenModal,
   onLocateOnMap,
-  onOpenImpactDashboard,
-  onOpenMapExplorer,
 }) => {
   const [maxRadiusKm, setMaxRadiusKm] = useState<number | null>(null);
   const [sortMode, setSortMode] = useState<SortMode>('nearest');
+  const [onlyVerified, setOnlyVerified] = useState<boolean>(false);
 
   const [alertCompartment, setAlertCompartment] = useState<CompartmentId | 'all'>('all');
   const [alertRadiusKm, setAlertRadiusKm] = useState<number>(10);
@@ -271,58 +262,40 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
     return counts;
   }, [listings]);
 
-  const filteredListings = useMemo(
-    () =>
-      filterAndSortListings(listings, {
-        compartment: activeCompartment,
-        searchQuery,
-        buyerLocation,
-        maxRadiusKm,
-        sortMode,
-        onlySavedIds: onlySaved ? savedIds : undefined,
-      }),
-    [
-      listings,
-      activeCompartment,
+  const filteredListings = useMemo(() => {
+    const base = filterAndSortListings(listings, {
+      compartment: activeCompartment,
       searchQuery,
       buyerLocation,
       maxRadiusKm,
       sortMode,
-      onlySaved,
-      savedIds,
-    ]
-  );
+      onlySavedIds: onlySaved ? savedIds : undefined,
+    });
+    return onlyVerified ? base.filter((entry) => entry.listing.invoiceVerified) : base;
+  }, [
+    listings,
+    activeCompartment,
+    searchQuery,
+    buyerLocation,
+    maxRadiusKm,
+    sortMode,
+    onlySaved,
+    savedIds,
+    onlyVerified,
+  ]);
 
-  const impact = useMemo(
-    () => calculateImpactSummary(listings, reservations),
-    [listings, reservations]
-  );
-
-  const liveRates = useMemo(() => {
-    const effectivePrice = (l: MaterialListing) =>
-      l.clearanceMode
-        ? Math.round(l.sellingPricePerUnit * 0.9 * 100) / 100
-        : l.sellingPricePerUnit;
-
-    const available = listings.filter((item) => isListingAvailable(item));
-    const steelLots = available.filter((l) => l.compartment === 'other');
-    const cementLots = available.filter(
-      (l) => l.compartment === 'masonry' && l.unit === 'bags'
+  const savedBundleSummary = useMemo(() => {
+    const savedLots = listings.filter(
+      (item) => savedIds.includes(item.id) && isListingAvailable(item)
     );
-    const avgSteel =
-      steelLots.length > 0
-        ? steelLots.reduce((sum, l) => sum + effectivePrice(l), 0) / steelLots.length
-        : 8.82;
-    const avgCement =
-      cementLots.length > 0
-        ? cementLots.reduce((sum, l) => sum + effectivePrice(l), 0) / cementLots.length
-        : 7.4;
-
-    return {
-      steelAvg: avgSteel,
-      masonryAvg: avgCement,
-    };
-  }, [listings]);
+    if (savedLots.length === 0) return null;
+    return estimateProjectBundleSavings(
+      savedLots.map((listing) => ({
+        listing,
+        quantity: Math.min(listing.quantityAvailable, 5),
+      }))
+    );
+  }, [listings, savedIds]);
 
   const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
@@ -380,6 +353,7 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
               onChangeCompartment('all');
               onChangeSearchQuery('');
               setMaxRadiusKm(null);
+              setOnlyVerified(false);
             }}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1b906b] hover:text-[#166534]"
           >
@@ -529,10 +503,8 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
         </form>
       )}
 
-      {/* 2-Column Market Layout matching main.jsx + style.css */}
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_278px]">
-        {/* LEFT COLUMN: Deals near you + Product Grid */}
-        <section aria-label="Deals near your site">
+      {/* Full-Width Deals Near You Product Grid */}
+      <section aria-label="Deals near your site">
           <div className="mb-3.5 flex flex-wrap items-end justify-between gap-3">
             <div>
               <span className="text-[10px] font-bold tracking-[0.14em] text-[#a17d45] uppercase">
@@ -569,6 +541,20 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
                   <option value="20">Within 20 km</option>
                 </select>
               </div>
+
+              <button
+                type="button"
+                aria-pressed={onlyVerified}
+                onClick={() => setOnlyVerified((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  onlyVerified
+                    ? 'border-[#cfe7dc] bg-[#eaf5f0] text-[#18845f]'
+                    : 'border-[#e4e9ec] bg-white text-[#596877] hover:bg-slate-50'
+                }`}
+              >
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                <span>Verified</span>
+              </button>
 
               <button
                 type="button"
@@ -614,9 +600,27 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
             </div>
           </div>
 
+          {onlySaved && savedBundleSummary && (
+            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-[#cfe7dc] bg-[#f4faf7] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2.5 text-xs text-[#172b3b]">
+                <Truck className="h-4 w-4 shrink-0 text-[#1b9b72]" aria-hidden="true" />
+                <div>
+                  <span className="font-bold">Shortlist Haul Estimate: </span>
+                  <span className="text-[#456157] tabular-nums">
+                    {savedBundleSummary.totalWeightKg} kg · {savedBundleSummary.recommendedVehicle} ·{' '}
+                    {savedBundleSummary.totalCo2SavedKg} kg CO₂ saved
+                  </span>
+                </div>
+              </div>
+              <div className="text-xs font-bold text-[#17865f] tabular-nums">
+                Est. savings {formatInr(savedBundleSummary.totalSavings)}
+              </div>
+            </div>
+          )}
+
           {loadingMarketplace ? (
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
-              {[0, 1, 2, 3, 4, 5].map((idx) => (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {[0, 1, 2, 3, 4, 5, 6, 7].map((idx) => (
                 <div
                   key={idx}
                   className="h-64 animate-pulse rounded-lg border border-[#e8edf0] bg-white"
@@ -649,6 +653,7 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
                   onChangeCompartment('all');
                   onChangeOnlySaved(false);
                   setMaxRadiusKm(null);
+                  setOnlyVerified(false);
                 }}
                 className="mt-4 rounded-md border border-[#e4e9ec] bg-[#f5f7f8] px-4 py-2 text-xs font-semibold text-[#172536] hover:bg-slate-200/70"
               >
@@ -656,7 +661,7 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredListings.map((entry) => (
                 <SurplusListingCard
                   key={entry.listing.id}
@@ -669,202 +674,7 @@ export const MarketplaceCatalogView: React.FC<MarketplaceCatalogViewProps> = ({
               ))}
             </div>
           )}
-        </section>
-
-        {/* RIGHT RAIL (278px on lg+): LiveRate, Around Your Site, The SAVER Impact */}
-        <aside aria-label="Market intelligence and site overview" className="grid gap-3">
-          {/* LiveRate Card */}
-          <section className="rounded-lg border border-[#e8edf0] bg-white p-3.5">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[9px] font-bold tracking-[0.14em] text-[#a17d45] uppercase">
-                  MARKET PULSE
-                </span>
-                <h3 className="mt-0.5 flex items-center gap-1.5 font-display text-sm font-extrabold text-[#1a2c3d]">
-                  <span>LiveRate</span>
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-[#2bb27e]"
-                    aria-hidden="true"
-                  />
-                </h3>
-              </div>
-              <span className="rounded bg-[#edf5f1] px-1.5 py-0.5 text-[9px] font-bold text-[#17865f]">
-                LIVE AVG
-              </span>
-            </div>
-
-            <p className="mt-1.5 text-[10px] text-[#9ba5ad]">
-              Computed from active nearby surplus lots
-            </p>
-
-            <div className="mt-3 flex items-center justify-between border-t border-[#eff2f3] pt-2.5">
-              <div>
-                <span className="block text-[10px] text-[#7e8a95]">TMT steel · avg/rod</span>
-                <b className="font-display text-base font-extrabold text-[#1b2c3d] tabular-nums">
-                  ${liveRates.steelAvg.toFixed(2)}
-                </b>
-                <small className="mt-0.5 flex items-center gap-0.5 text-[10px] font-semibold text-[#1b9b72]">
-                  <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                  <span>32% below retail</span>
-                </small>
-              </div>
-              <svg viewBox="0 0 110 42" className="h-9 w-20 shrink-0" aria-hidden="true">
-                <path
-                  d="M2 32 C14 29 17 33 28 24 S43 27 53 17 S69 21 78 12 S94 17 108 5"
-                  fill="none"
-                  stroke="#1b9b72"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M2 32 C14 29 17 33 28 24 S43 27 53 17 S69 21 78 12 S94 17 108 5 L108 42 L2 42Z"
-                  fill="#1b9b72"
-                  opacity=".1"
-                />
-              </svg>
-            </div>
-
-            <div className="mt-2.5 flex items-center justify-between border-t border-[#eff2f3] pt-2.5">
-              <div>
-                <span className="block text-[10px] text-[#7e8a95]">OPC cement · avg/bag</span>
-                <b className="font-display text-base font-extrabold text-[#1b2c3d] tabular-nums">
-                  ${liveRates.masonryAvg.toFixed(2)}
-                </b>
-                <small className="mt-0.5 flex items-center gap-0.5 text-[10px] font-semibold text-[#c38a43]">
-                  <ArrowDownRight className="h-3 w-3" aria-hidden="true" />
-                  <span>Ready for site pickup</span>
-                </small>
-              </div>
-              <svg viewBox="0 0 110 42" className="h-9 w-20 shrink-0" aria-hidden="true">
-                <path
-                  d="M2 7 C14 14 18 10 29 19 S43 15 53 25 S69 20 78 30 S95 25 108 36"
-                  fill="none"
-                  stroke="#d49a40"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-
-            <div className="mt-2.5 flex items-center gap-1.5 border-t border-[#eff2f3] pt-2 text-[10px] text-[#8d99a4]">
-              <Clock3 className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>Updated live as new lots are listed.</span>
-            </div>
-          </section>
-
-          {/* Around Your Site Card */}
-          <section className="rounded-lg border border-[#e8edf0] bg-white p-3.5">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-[9px] font-bold tracking-[0.14em] text-[#a17d45] uppercase">
-                  LOCAL INVENTORY
-                </span>
-                <h3 className="mt-0.5 font-display text-sm font-extrabold text-[#1a2c3d]">
-                  Around your site
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenMapExplorer}
-                aria-label="Open interactive Google Maps view"
-                className="text-xs font-bold text-[#8b98a3] hover:text-[#1b9b72]"
-              >
-                ↗
-              </button>
-            </div>
-
-            <div className="relative mt-3 h-32 overflow-hidden rounded-md bg-[#e9eee9]">
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 scale-125 -rotate-6 opacity-75"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(#cbd8d0 1px, transparent 1px), linear-gradient(90deg, #cbd8d0 1px, transparent 1px)',
-                  backgroundSize: '23px 23px',
-                }}
-              />
-              <div
-                aria-hidden="true"
-                className="absolute top-11 -left-4 h-2.5 w-[130%] rotate-[24deg] border border-[#d7ded9] bg-white"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute top-22 -left-4 h-2 w-[130%] -rotate-[24deg] border border-[#d7ded9] bg-white"
-              />
-
-              <div
-                aria-hidden="true"
-                className="absolute top-6 left-1/4 flex h-6 w-6 -rotate-45 items-center justify-center rounded-full rounded-bl-xs border border-[#d6e5dc] bg-white text-[#188761] shadow-xs"
-              >
-                <Building2 className="h-3.5 w-3.5 rotate-45" />
-              </div>
-              <div
-                aria-hidden="true"
-                className="absolute top-16 left-2/3 flex h-6 w-6 -rotate-45 items-center justify-center rounded-full rounded-bl-xs border border-[#d6e5dc] bg-white text-[#188761] shadow-xs"
-              >
-                <Factory className="h-3.5 w-3.5 rotate-45" />
-              </div>
-              <div
-                aria-hidden="true"
-                className="absolute top-5 right-6 flex h-6 w-6 -rotate-45 items-center justify-center rounded-full rounded-bl-xs border border-[#d6e5dc] bg-white text-[#c38b42] shadow-xs"
-              >
-                <MapPin className="h-3.5 w-3.5 rotate-45" />
-              </div>
-
-              <span className="absolute top-[46%] left-[45%] rounded bg-[#142d40] px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide text-white">
-                YOU
-              </span>
-              <span
-                aria-hidden="true"
-                className="absolute top-[66%] left-[49%] h-2.5 w-2.5 rounded-full border-2 border-white bg-[#1b9b72] shadow-[0_0_0_4px_rgba(27,155,114,0.22)]"
-              />
-            </div>
-
-            <div className="mt-2.5 flex items-center justify-between pt-1">
-              <div>
-                <b className="block font-display text-base font-extrabold text-[#1b2d3e] tabular-nums">
-                  {activeLotsCount}
-                </b>
-                <span className="text-[10px] text-[#8e9aa4]">active listings nearby</span>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenMapExplorer}
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#198661] hover:text-[#14684b]"
-              >
-                <span>Explore map</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </section>
-
-          {/* The SAVER Impact Card */}
-          <section className="relative flex min-h-[132px] gap-2.5 overflow-hidden rounded-lg bg-[#e9f2ed] p-3.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#d4e8dc] text-[#20825f]">
-              <Leaf className="h-4.5 w-4.5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <span className="text-[9px] font-bold tracking-[0.12em] text-[#598b73] uppercase">
-                THE SAVER IMPACT
-              </span>
-              <h3 className="mt-1 font-display text-sm leading-tight font-extrabold text-[#1c4437]">
-                Good for your budget. Better for the planet.
-              </h3>
-              <p className="mt-1 text-[11px] text-[#58786a] tabular-nums">
-                {impact.kgDiverted} kg diverted · ${impact.totalSavedByBuyers.toFixed(0)} saved
-              </p>
-              <button
-                type="button"
-                onClick={onOpenImpactDashboard}
-                className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-[#1c6d52] hover:underline"
-              >
-                <span>Reuse ledger</span>
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-              </button>
-            </div>
-          </section>
-        </aside>
-      </div>
+      </section>
     </div>
   );
 };

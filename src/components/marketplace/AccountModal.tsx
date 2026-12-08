@@ -8,7 +8,8 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { MaterialListing, PublicUserProfile, UserRole } from '../../marketplace/types';
+import { formatInr } from '../../marketplace/logic';
+import { MaterialListing, PublicUserProfile } from '../../marketplace/types';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -43,15 +44,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [siteName, setSiteName] = useState('');
-  const [role, setRole] = useState<UserRole>('both');
 
   // Edit profile state when signed in
   const [editName, setEditName] = useState(currentUser?.name ?? '');
   const [editPhone, setEditPhone] = useState(currentUser?.phone ?? '');
   const [editSiteName, setEditSiteName] = useState(currentUser?.siteName ?? '');
-  const [editRole, setEditRole] = useState<UserRole>(
-    currentUser && currentUser.role !== 'admin' ? currentUser.role : 'both'
-  );
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -61,7 +58,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setEditName(currentUser?.name ?? '');
     setEditPhone(currentUser?.phone ?? '');
     setEditSiteName(currentUser?.siteName ?? '');
-    setEditRole(currentUser && currentUser.role !== 'admin' ? currentUser.role : 'both');
   }, [currentUser]);
 
   useEffect(() => {
@@ -140,7 +136,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           password,
           phone,
           siteName,
-          role,
+          role: 'both',
         }),
       });
       const data = (await res.json()) as {
@@ -177,7 +173,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           name: editName,
           phone: editPhone,
           siteName: editSiteName,
-          role: editRole,
+          role: currentUser?.role === 'admin' ? 'admin' : 'both',
         }),
       });
       const data = (await res.json()) as {
@@ -189,7 +185,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         throw new Error(data.error || 'Could not update profile.');
       }
       onProfileUpdated(data.user, data.token);
-      setStatusMsg('Profile & active marketplace role saved.');
+      setStatusMsg('Profile updated.');
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Profile update failed.');
     } finally {
@@ -235,11 +231,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div>
                 <p className="font-semibold text-slate-900">{currentUser.email}</p>
                 <p className="mt-0.5 text-slate-600">
-                  Role:{' '}
-                  <span className="font-medium text-[#15803d] capitalize">
-                    {currentUser.role === 'both' ? 'Buyer & Seller' : currentUser.role}
-                  </span>{' '}
-                  · {myListingsCount} active {myListingsCount === 1 ? 'lot' : 'lots'}
+                  {currentUser.siteName} · {myListingsCount} active {myListingsCount === 1 ? 'lot' : 'lots'}
                 </p>
               </div>
               <button
@@ -279,7 +271,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
                     />
                   </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label htmlFor="profile-site" className="block text-xs font-medium text-slate-700">
                       Primary Build Site
                     </label>
@@ -290,21 +282,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       onChange={(e) => setEditSiteName(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
                     />
-                  </div>
-                  <div>
-                    <label htmlFor="profile-role" className="block text-xs font-medium text-slate-700">
-                      Active Marketplace Mode
-                    </label>
-                    <select
-                      id="profile-role"
-                      value={editRole}
-                      onChange={(e) => setEditRole(e.target.value as UserRole)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
-                    >
-                      <option value="both">Both Buyer &amp; Seller</option>
-                      <option value="buyer">Buyer Only</option>
-                      <option value="seller">Seller Only</option>
-                    </select>
                   </div>
                 </div>
 
@@ -369,7 +346,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     >
                       <span className="truncate font-medium text-slate-900">{item.title}</span>
                       <span className="ml-2 shrink-0 font-semibold text-[#15803d] tabular-nums">
-                        ${item.sellingPricePerUnit.toFixed(2)}/{item.unit}
+                        {formatInr(item.sellingPricePerUnit)}/{item.unit}
                       </span>
                     </li>
                   ))}
@@ -525,22 +502,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="reg-role" className="block text-xs font-medium text-slate-700">
-                      Account Role
-                    </label>
-                    <select
-                      id="reg-role"
-                      value={role}
-                      onChange={(e) => setRole(e.target.value as UserRole)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
-                    >
-                      <option value="both">Both Buyer &amp; Seller</option>
-                      <option value="seller">Seller (Completed Builds)</option>
-                      <option value="buyer">Buyer (Active Builds)</option>
-                    </select>
-                  </div>
-                  <div>
+                  <div className="sm:col-span-2">
                     <label htmlFor="reg-password" className="block text-xs font-medium text-slate-700">
                       Password (min 6 chars)
                     </label>

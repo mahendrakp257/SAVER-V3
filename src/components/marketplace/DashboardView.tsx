@@ -19,6 +19,7 @@ import {
 import {
   COMPARTMENTS,
   calculateImpactSummary,
+  formatInr,
   getCompartmentMeta,
   getEffectiveUnitPrice,
 } from '../../marketplace/logic';
@@ -31,7 +32,6 @@ import {
   PublicUserProfile,
   ReservationRecord,
   SellerReview,
-  UserRole,
 } from '../../marketplace/types';
 import { SellerAdminConsole } from './SellerAdminConsole';
 
@@ -107,16 +107,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [fullName, setFullName] = useState(currentUser?.name ?? '');
   const [phone, setPhone] = useState(currentUser?.phone ?? '');
   const [siteName, setSiteName] = useState(currentUser?.siteName ?? '');
-  const [role, setRole] = useState<UserRole>(
-    currentUser && currentUser.role !== 'admin' ? currentUser.role : 'both'
-  );
   const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
     setFullName(currentUser?.name ?? '');
     setPhone(currentUser?.phone ?? '');
     setSiteName(currentUser?.siteName ?? '');
-    setRole(currentUser && currentUser.role !== 'admin' ? currentUser.role : 'both');
   }, [currentUser]);
 
   // Alert Preferences state
@@ -188,7 +184,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           name: fullName.trim(),
           phone: phone.trim(),
           siteName: siteName.trim(),
-          role,
+          role: currentUser?.role === 'admin' ? 'admin' : 'both',
         }),
       });
       const data = (await res.json()) as {
@@ -456,7 +452,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </p>
                         <h3 className="mt-1 text-base font-bold text-slate-900">{item.title}</h3>
                         <p className="mt-1 text-xs text-slate-600 tabular-nums">
-                          ${price.toFixed(2)} / {item.unit} · {item.quantityAvailable} {item.unit}{' '}
+                          {formatInr(price)} / {item.unit} · {item.quantityAvailable} {item.unit}{' '}
                           left
                         </p>
                       </div>
@@ -545,7 +541,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="flex items-center gap-4 text-xs shrink-0">
                       <span className="font-semibold text-slate-900 tabular-nums">
-                        {res.quantityReserved} {res.unit} · ${res.totalPaid.toFixed(2)}
+                        {res.quantityReserved} {res.unit} · {formatInr(res.totalPaid)}
                       </span>
                       <a
                         href={`https://www.google.com/maps/dir/?api=1&origin=${buyerLocation.lat},${buyerLocation.lng}&destination=${res.lat},${res.lng}`}
@@ -683,24 +679,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#15803d] focus:outline-none"
                 />
               </div>
-
-              {currentUser.role !== 'admin' && (
-                <div className="space-y-1.5">
-                  <label htmlFor="dash-prof-role" className="block text-xs font-medium text-slate-700">
-                    Active Marketplace Mode
-                  </label>
-                  <select
-                    id="dash-prof-role"
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as UserRole)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#15803d] focus:outline-none"
-                  >
-                    <option value="both">Both Buyer &amp; Seller</option>
-                    <option value="buyer">Buyer Only</option>
-                    <option value="seller">Seller Only</option>
-                  </select>
-                </div>
-              )}
 
               <button
                 type="submit"
@@ -844,7 +822,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="rounded-xl border border-emerald-200 bg-white p-4">
               <p className="text-xs text-slate-500">Buyer Savings</p>
               <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-                ${impact.totalSavedByBuyers.toFixed(0)}
+                {formatInr(impact.totalSavedByBuyers)}
               </p>
             </div>
           </div>

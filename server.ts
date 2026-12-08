@@ -236,6 +236,15 @@ function readStore(): StoreData {
         })
       : [...SEED_LISTINGS];
 
+    const hasLegacyUsdSeed = normalizedListings.some(
+      (item) => item.id === 'lst-cement-101' && item.sellingPricePerUnit < 50
+    );
+    if (hasLegacyUsdSeed) {
+      const fresh = getInitialStore();
+      writeStore(fresh);
+      return fresh;
+    }
+
     return {
       listings: normalizedListings,
       reservations: Array.isArray(parsed.reservations)
@@ -1185,7 +1194,7 @@ Classify it into one exact compartment ID:
 - "painting" (interior/exterior emulsion paint, primers, wall putty, rollers)
 - "other" (TMT steel rebar, structural angles, steel beams, mesh, hardware)
 Classify conditionGrade strictly into one of: "Brand New", "Unused Surplus", "Slightly Used", or "Reusable".
-Estimate realistic US dollar unit market price, a competitive discounted surplus resale price per unit, approximate quantity visible, weight per unit (kg), and embodied CO2 saved per unit (kg).`,
+Estimate today's realistic current Indian Rupee (INR) unit market price in India, a competitive discounted surplus selling price per unit in INR, approximate quantity visible, weight per unit (kg), and embodied CO2 saved per unit (kg).`,
       });
 
       const response = await ai.models.generateContent({
@@ -1193,7 +1202,7 @@ Estimate realistic US dollar unit market price, a competitive discounted surplus
         contents: { parts },
         config: {
           systemInstruction:
-            'You are a construction quantity surveyor for SAVER, a surplus building materials resale platform. Return strictly accurate JSON matching the schema.',
+            'You are an Indian construction quantity surveyor for SAVER, an Indian surplus building materials resale platform. Return strictly accurate JSON matching the schema with prices in Indian Rupees (INR).',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -1245,13 +1254,13 @@ Estimate realistic US dollar unit market price, a competitive discounted surplus
         ? (parsed.conditionGrade as ConditionGrade)
         : 'Brand New';
 
-      const currentMarketPrice = roundCurrency(
-        Math.max(0.5, Number(parsed.currentMarketPrice) || 14)
+      const currentMarketPrice = Math.round(
+        Math.max(5, Number(parsed.currentMarketPrice) || 950)
       );
-      const recommendedResalePrice = roundCurrency(
+      const recommendedResalePrice = Math.round(
         Math.min(
           currentMarketPrice * 0.9,
-          Math.max(0.25, Number(parsed.recommendedResalePrice) || currentMarketPrice * 0.65)
+          Math.max(1, Number(parsed.recommendedResalePrice) || currentMarketPrice * 0.7)
         )
       );
 

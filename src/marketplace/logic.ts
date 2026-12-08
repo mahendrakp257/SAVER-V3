@@ -237,16 +237,28 @@ export function calculateDistanceKm(
 }
 
 /**
- * Compact Tata Ace Mini-Truck delivery estimator based on distance & haul weight.
+ * Formats an Indian Rupee (INR) currency amount with en-IN digit grouping.
+ */
+export function formatInr(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const isWhole = Math.abs(safe - Math.round(safe)) < 0.005;
+  return `₹${new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: isWhole ? 0 : 2,
+    maximumFractionDigits: isWhole ? 0 : 2,
+  }).format(isWhole ? Math.round(safe) : safe)}`;
+}
+
+/**
+ * Compact Tata Ace Mini-Truck delivery estimator in INR based on distance & haul weight.
  */
 export function calculateMiniTruckFee(
   distanceKm: number,
   totalWeightKg: number
 ): number {
-  const baseHaul = 6.5;
-  const distanceCharge = Math.max(0, distanceKm) * 0.95;
-  const weightSurcharge = Math.max(0, totalWeightKg - 150) * 0.012;
-  return roundCurrency(baseHaul + distanceCharge + weightSurcharge);
+  const baseHaul = 350;
+  const distanceCharge = Math.max(0, distanceKm) * 45;
+  const weightSurcharge = Math.max(0, totalWeightKg - 150) * 0.6;
+  return Math.round(baseHaul + distanceCharge + weightSurcharge);
 }
 
 export interface ListingWithDistance {
@@ -420,3 +432,127 @@ export function calculateImpactSummary(
     co2SavedKg: Math.round(co2SavedKg),
   };
 }
+
+const KNOWN_SEARCH_TOKENS = [
+  'cement',
+  'brick',
+  'bricks',
+  'concrete',
+  'block',
+  'sand',
+  'mortar',
+  'rebar',
+  'steel',
+  'tmt',
+  'tile',
+  'tiles',
+  'porcelain',
+  'ceramic',
+  'marble',
+  'granite',
+  'plywood',
+  'pine',
+  'timber',
+  'wood',
+  'door',
+  'pipe',
+  'pipes',
+  'cpvc',
+  'pvc',
+  'valve',
+  'copper',
+  'cable',
+  'wire',
+  'switch',
+  'paint',
+  'emulsion',
+  'primer',
+  'putty',
+];
+
+export function extractVisualSearchKeyword(materialName: string): string {
+  const cleaned = materialName
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  for (const token of KNOWN_SEARCH_TOKENS) {
+    if (words.includes(token)) {
+      return token.charAt(0).toUpperCase() + token.slice(1);
+    }
+  }
+
+  const meaningful = words.filter(
+    (w) => w.length >= 3 && !/^(new|used|surplus|leftover|grade|mm|kg|pcs)$/.test(w)
+  );
+  if (meaningful.length === 0) return words[0] ?? '';
+  return meaningful
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+export interface BundleItemEstimate {
+  listing: MaterialListing;
+  quantity: number;
+}
+
+export interface ProjectBundleSummary {
+  totalLots: number;
+  totalUnits: number;
+  totalWeightKg: number;
+  totalCo2SavedKg: number;
+  marketTotal: number;
+  surplusTotal: number;
+  totalSavings: number;
+  savingsPercent: number;
+  recommendedVehicle: 'Compact Utility Van' | 'Mini-Truck (Tata Ace)' | '3-Ton Flatbed Truck';
+}
+
+export function estimateProjectBundleSavings(
+  items: BundleItemEstimate[]
+): ProjectBundleSummary {
+  let totalUnits = 0;
+  let totalWeightKg = 0;
+  let totalCo2SavedKg = 0;
+  let marketTotal = 0;
+  let surplusTotal = 0;
+
+  for (const item of items) {
+    const qty = Math.max(1, Math.min(item.listing.quantityAvailable, Math.round(item.quantity)));
+    const effective = getEffectiveUnitPrice(item.listing);
+    totalUnits += qty;
+    totalWeightKg += item.listing.weightKgPerUnit * qty;
+    totalCo2SavedKg += item.listing.co2KgPerUnit * qty;
+    marketTotal += item.listing.marketPricePerUnit * qty;
+    surplusTotal += effective * qty;
+  }
+
+  const roundedMarket = roundCurrency(marketTotal);
+  const roundedSurplus = roundCurrency(surplusTotal);
+  const totalSavings = roundCurrency(Math.max(0, roundedMarket - roundedSurplus));
+  const savingsPercent =
+    roundedMarket > 0 ? Math.round((totalSavings / roundedMarket) * 100) : 0;
+
+  let recommendedVehicle: ProjectBundleSummary['recommendedVehicle'] = 'Compact Utility Van';
+  if (totalWeightKg > 1200) {
+    recommendedVehicle = '3-Ton Flatbed Truck';
+  } else if (totalWeightKg > 250) {
+    recommendedVehicle = 'Mini-Truck (Tata Ace)';
+  }
+
+  return {
+    totalLots: items.length,
+    totalUnits,
+    totalWeightKg: Math.round(totalWeightKg),
+    totalCo2SavedKg: Math.round(totalCo2SavedKg),
+    marketTotal: roundedMarket,
+    surplusTotal: roundedSurplus,
+    totalSavings,
+    savingsPercent,
+    recommendedVehicle,
+  };
+}
+

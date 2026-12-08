@@ -5,7 +5,10 @@ import {
   calculateImpactSummary,
   calculateMiniTruckFee,
   calculatePricingMetrics,
+  estimateProjectBundleSavings,
+  extractVisualSearchKeyword,
   filterAndSortListings,
+  formatInr,
   getEffectiveUnitPrice,
   getRecommendedPriceForCondition,
   isListingAvailable,
@@ -26,23 +29,26 @@ test('routes scanned materials into all 7 README compartments cleanly', () => {
 });
 
 test('computes condition-aware price recommendations and surplus savings accurately', () => {
-  const rec = getRecommendedPriceForCondition(100, 'Brand New');
-  assert.equal(rec.suggestedPrice, 75);
+  const rec = getRecommendedPriceForCondition(1000, 'Brand New');
+  assert.equal(rec.suggestedPrice, 750);
   assert.ok(rec.minPrice < rec.suggestedPrice && rec.suggestedPrice < rec.maxPrice);
 
-  const quickSell = calculatePricingMetrics(12.0, 7.5, 10);
-  assert.equal(quickSell.discountPercent, 38);
-  assert.equal(quickSell.marketTotal, 120);
-  assert.equal(quickSell.buyerTotal, 75);
-  assert.equal(quickSell.buyerSavingsTotal, 45);
-  assert.equal(quickSell.recoveryLabel, 'Quick-Sell Zone');
+  const quickSell = calculatePricingMetrics(410, 320, 10);
+  assert.equal(quickSell.discountPercent, 22);
+  assert.equal(quickSell.marketTotal, 4100);
+  assert.equal(quickSell.buyerTotal, 3200);
+  assert.equal(quickSell.buyerSavingsTotal, 900);
+  assert.equal(quickSell.recoveryLabel, 'Fair Surplus');
 
   const clearancePrice = getEffectiveUnitPrice({
-    sellingPricePerUnit: 10,
+    sellingPricePerUnit: 510,
     clearanceMode: true,
     clearanceDiscountPercent: 10,
   });
-  assert.equal(clearancePrice, 9);
+  assert.equal(clearancePrice, 459);
+
+  assert.equal(formatInr(320), '₹320');
+  assert.equal(formatInr(124500), '₹1,24,500');
 });
 
 test('calculates distance, mini-truck delivery fee, radius, and saved wishlist filtering', () => {
@@ -52,7 +58,7 @@ test('calculates distance, mini-truck delivery fee, radius, and saved wishlist f
   assert.ok(dist > 3 && dist < 8);
 
   const fee = calculateMiniTruckFee(5, 250);
-  assert.ok(fee > 6.5);
+  assert.ok(fee >= 550);
 
   const masonryNearby = filterAndSortListings(SEED_LISTINGS, {
     compartment: 'masonry',
@@ -122,11 +128,28 @@ test('validates safe image URLs and rejects javascript schemes', () => {
   assert.equal(isSafeImageUrl('//evil.example/img.png'), false);
 });
 
-test('calculates real impact ledger totals including buyer savings and seller recovery', () => {
+test('calculates real impact ledger totals including buyer savings and seller recovery in INR', () => {
   const summary = calculateImpactSummary(SEED_LISTINGS, SEED_RESERVATIONS);
   assert.equal(summary.activeLots, SEED_LISTINGS.length);
-  assert.ok(summary.availableValue > 0);
-  assert.ok(summary.totalSavedByBuyers > 30);
-  assert.ok(summary.sellerRecovered > 50);
+  assert.ok(summary.availableValue > 10000);
+  assert.ok(summary.totalSavedByBuyers >= 700);
+  assert.ok(summary.sellerRecovered >= 2500);
   assert.equal(summary.kgDiverted, 400);
 });
+
+test('extracts concise visual search keywords and estimates multi-lot haul bundles', () => {
+  assert.equal(extractVisualSearchKeyword('OPC 53 Surplus Cement Bags (50kg)'), 'Cement');
+  assert.equal(extractVisualSearchKeyword('Fe550D Ribbed TMT Rebar Rods 12mm'), 'Rebar');
+  assert.equal(extractVisualSearchKeyword('Matte Grey Porcelain Floor Tiles'), 'Tiles');
+
+  const bundle = estimateProjectBundleSavings([
+    { listing: SEED_LISTINGS[0], quantity: 6 },
+    { listing: SEED_LISTINGS[1], quantity: 10 },
+  ]);
+  assert.equal(bundle.totalLots, 2);
+  assert.equal(bundle.totalUnits, 16);
+  assert.ok(bundle.totalWeightKg > 250);
+  assert.equal(bundle.recommendedVehicle, 'Mini-Truck (Tata Ace)');
+  assert.ok(bundle.totalSavings > 2000);
+});
+

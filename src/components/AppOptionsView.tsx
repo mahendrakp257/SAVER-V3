@@ -1,30 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   ArrowRight,
   Bell,
+  Camera,
   ChevronDown,
   CircleHelp,
   Compass,
   Download,
   Grid2X2,
+  LogIn,
   Menu,
   MapPin,
   Plus,
   RotateCcw,
   ScanLine,
   Search,
-  ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Truck,
-  Wallet,
   X,
 } from 'lucide-react';
-import {
-  DEFAULT_BUYER_LOCATION,
-  calculateImpactSummary,
-} from '../marketplace/logic';
+import { DEFAULT_BUYER_LOCATION } from '../marketplace/logic';
 import {
   CompartmentId,
   Coordinates,
@@ -33,14 +28,20 @@ import {
   NearbyAlert,
   PublicUserProfile,
   ReservationRecord,
+  ScanMaterialResult,
   SellerReview,
 } from '../marketplace/types';
 import { AboutView } from './marketplace/AboutView';
 import { AccountModal } from './marketplace/AccountModal';
+import { CameraSearchModal } from './marketplace/CameraSearchModal';
 import { DashboardTab, DashboardView } from './marketplace/DashboardView';
 import { LiveLocationMap } from './marketplace/LiveLocationMap';
+import { LoginPageView } from './marketplace/LoginPageView';
 import { MarketplaceCatalogView } from './marketplace/MarketplaceCatalogView';
-import { OwnerScannerWorkbench } from './marketplace/OwnerScannerWorkbench';
+import {
+  OwnerScannerWorkbench,
+  ScannedHandoffPayload,
+} from './marketplace/OwnerScannerWorkbench';
 import { ReserveLotModal } from './marketplace/ReserveLotModal';
 
 export type WorkspaceMode =
@@ -49,7 +50,8 @@ export type WorkspaceMode =
   | 'map'
   | 'sell'
   | 'dashboard'
-  | 'about';
+  | 'about'
+  | 'login';
 export type SaverOptionId = WorkspaceMode;
 
 // Starting offsets relative to each packet slot while IntroStage opens into Discover
@@ -160,8 +162,11 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
   const [reservingListing, setReservingListing] = useState<MaterialListing | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<'reserve' | 'chat' | 'reviews'>('reserve');
 
-  // Account Modal
+  // Account Modal & Camera Search Modal
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
+  const [cameraSearchOpen, setCameraSearchOpen] = useState<boolean>(false);
+  const [scannedSellPrefill, setScannedSellPrefill] =
+    useState<ScannedHandoffPayload | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -170,7 +175,8 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        setActiveWorkspace('discover');
+        window.setTimeout(() => searchInputRef.current?.focus(), 40);
       } else if (event.key === 'Escape' && mobileNavOpen) {
         setMobileNavOpen(false);
       }
@@ -178,11 +184,6 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileNavOpen]);
-
-  const impact = useMemo(
-    () => calculateImpactSummary(listings, reservations),
-    [listings, reservations]
-  );
 
   const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
@@ -218,14 +219,6 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
   const openDashboardWithTab = (tab: DashboardTab) => {
     setDashboardTab(tab);
     switchWorkspace('dashboard');
-  };
-
-  const handleJumpToLiveRate = () => {
-    setActiveWorkspace('discover');
-    setMobileNavOpen(false);
-    window.setTimeout(() => {
-      document.getElementById('marketplace')?.scrollIntoView({ behavior: 'smooth' });
-    }, 60);
   };
 
   const handleLocateListingOnMap = (listingId: string) => {
@@ -287,9 +280,11 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
             onClick={() => switchWorkspace('discover')}
             className="flex flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[#d5ad67]"
           >
-            <span className="flex h-[37px] w-[37px] shrink-0 items-center justify-center rounded-[11px] bg-[#d5ad67] font-display text-[22px] font-extrabold text-[#142333] shadow-md">
-              S
-            </span>
+            <img
+              src="/assets/aistudio/image_4d237331.png"
+              alt="SAVER logo"
+              className="h-10 w-10 shrink-0 rounded-xl bg-white object-contain p-0.5 shadow-md"
+            />
             <span className="min-w-0">
               <strong className="block font-display text-lg leading-none font-extrabold tracking-[2px] text-white">
                 SAVER
@@ -443,55 +438,28 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Sell materials</span>
           </button>
-        </nav>
-
-        {/* Intelligence Section */}
-        <div className="mt-7 px-3 pb-2.5 text-[9px] font-bold tracking-[1.5px] text-[#758697] uppercase">
-          INTELLIGENCE
-        </div>
-        <nav aria-label="Market intelligence tools" className="grid gap-1">
-          <button
-            type="button"
-            onClick={handleJumpToLiveRate}
-            className="flex h-[41px] items-center gap-3 rounded-lg px-3 text-left text-xs font-semibold text-[#aab7c3] transition-colors hover:bg-[#203346]/70 hover:text-white"
-          >
-            <Activity className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>LiveRate</span>
-            <span
-              aria-hidden="true"
-              className="ml-auto h-1.5 w-1.5 rounded-full bg-[#46c88c] shadow-[0_0_0_4px_rgba(70,200,140,0.18)]"
-            />
-          </button>
 
           <button
             type="button"
-            onClick={() => openDashboardWithTab('impact')}
-            aria-current={
-              activeWorkspace === 'dashboard' && dashboardTab === 'impact'
-                ? 'page'
-                : undefined
-            }
+            onClick={() => switchWorkspace('login')}
+            aria-current={activeWorkspace === 'login' ? 'page' : undefined}
             className={`relative flex h-[41px] items-center gap-3 rounded-lg px-3 text-left text-xs font-semibold transition-colors ${
-              activeWorkspace === 'dashboard' && dashboardTab === 'impact'
+              activeWorkspace === 'login'
                 ? 'bg-[#203346] text-white'
                 : 'text-[#aab7c3] hover:bg-[#203346]/70 hover:text-white'
             }`}
           >
-            {activeWorkspace === 'dashboard' && dashboardTab === 'impact' && (
+            {activeWorkspace === 'login' && (
               <span
                 aria-hidden="true"
                 className="absolute top-2 -left-[17px] h-6 w-[3px] rounded-r bg-[#d6b16f]"
               />
             )}
-            <Wallet
-              className={`h-4 w-4 shrink-0 ${
-                activeWorkspace === 'dashboard' && dashboardTab === 'impact'
-                  ? 'text-[#e2bf7d]'
-                  : ''
-              }`}
+            <LogIn
+              className={`h-4 w-4 shrink-0 ${activeWorkspace === 'login' ? 'text-[#e2bf7d]' : ''}`}
               aria-hidden="true"
             />
-            <span>Waste-to-Wallet</span>
+            <span>{currentUser ? 'Site Profile' : 'Site Login'}</span>
           </button>
         </nav>
 
@@ -515,7 +483,13 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setAccountModalOpen(true)}
+            onClick={() => {
+              if (currentUser) {
+                setAccountModalOpen(true);
+              } else {
+                switchWorkspace('login');
+              }
+            }}
             className="flex w-full items-center gap-2.5 border-t border-[#2a3948] px-1 pt-3.5 text-left transition-opacity hover:opacity-90"
           >
             <span className="flex h-[31px] w-[31px] shrink-0 items-center justify-center rounded-full bg-[#c7d7d1] text-[10px] font-bold text-[#203a37]">
@@ -527,8 +501,8 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
               </strong>
               <small className="block truncate text-[9px] text-[#8e9eac]">
                 {currentUser
-                  ? `${currentUser.role.charAt(0).toUpperCase()}${currentUser.role.slice(1)} account`
-                  : 'Buyer & seller portal'}
+                  ? currentUser.siteName || 'Verified site account'
+                  : 'Verified site account'}
               </small>
             </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8393a1]" aria-hidden="true" />
@@ -561,6 +535,22 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
 
           <button
             type="button"
+            onClick={() => switchWorkspace('discover')}
+            className="flex items-center gap-2 lg:hidden"
+            aria-label="SAVER home"
+          >
+            <img
+              src="/assets/aistudio/image_4d237331.png"
+              alt="SAVER logo"
+              className="h-8 w-8 rounded-lg bg-white object-contain p-0.5 shadow-xs"
+            />
+            <span className="font-display text-sm font-extrabold tracking-wider text-[#14283a]">
+              SAVER
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => switchWorkspace('map')}
             className="hidden shrink-0 items-center gap-2 text-left sm:flex"
           >
@@ -576,41 +566,7 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
             </span>
           </button>
 
-          <div className="flex h-[38px] max-w-[510px] min-w-0 flex-1 items-center gap-2.5 rounded-[7px] border border-[#edf0f2] bg-[#f5f7f8] px-3 text-[#8996a1] focus-within:border-[#1b9b72] focus-within:bg-white">
-            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <label htmlFor="global-material-search" className="sr-only">
-              Search construction materials
-            </label>
-            <input
-              id="global-material-search"
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                if (!isDiscoverActive) {
-                  setActiveWorkspace('discover');
-                }
-              }}
-              placeholder="Search steel, cement, bricks, tiles..."
-              className="w-full min-w-0 bg-transparent text-xs text-[#29394a] placeholder:text-[#9aa4ad] focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search query"
-                className="text-[#8d99a4] hover:text-[#172536]"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-            <kbd className="hidden shrink-0 rounded border border-[#e1e6e9] bg-white px-1.5 py-0.5 text-[9px] font-medium text-[#9aa4ad] sm:inline-block">
-              ⌘ K
-            </kbd>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
               onClick={() => {
@@ -639,17 +595,36 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
                 }
               }}
               aria-pressed={onlySaved}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-md border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
                 onlySaved
                   ? 'border-[#cfe7dc] bg-[#eaf5f0] text-[#17865f]'
                   : 'border-[#e7ecef] bg-white text-[#39495a] hover:bg-slate-50'
               }`}
             >
-              <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Shortlist</span>
+              <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">Shortlist</span>
               <span className="rounded-full bg-[#edf5f1] px-1.5 py-0.5 text-[10px] font-bold text-[#17865f] tabular-nums">
                 {savedIds.length}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (currentUser) {
+                  setAccountModalOpen(true);
+                } else {
+                  switchWorkspace('login');
+                }
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                activeWorkspace === 'login'
+                  ? 'border-[#14283a] bg-[#14283a] text-white'
+                  : 'border-[#e7ecef] bg-white text-[#172536] hover:bg-slate-50'
+              }`}
+            >
+              <LogIn className="h-3.5 w-3.5 text-[#1b9b72]" aria-hidden="true" />
+              <span>{currentUser ? currentUser.name.split(' ')[0] : 'Sign In'}</span>
             </button>
           </div>
         </header>
@@ -657,116 +632,75 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
         {/* Main Workspace Container */}
         <main className="mx-auto w-full max-w-[1510px] flex-1 px-4 py-6 sm:px-7 lg:px-10">
           {isDiscoverActive && (
-            <div className="space-y-6">
-              {/* Welcome Row */}
-              <div
-                className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"
-                style={{
-                  opacity: chromeRevealProgress,
-                  transform: isAnimating
-                    ? `translate3d(0, ${(1 - chromeRevealProgress) * 14}px, 0)`
-                    : undefined,
-                }}
-              >
-                <div>
-                  <div className="flex items-center gap-2 text-[9px] font-bold tracking-[1.45px] text-[#a17d45] uppercase">
-                    <span className="h-px w-5 bg-[#c8a66c]" aria-hidden="true" />
-                    <span>THE CIRCULAR CONSTRUCTION MARKETPLACE</span>
-                  </div>
-                  <h1 className="mt-2 font-display text-3xl leading-[1.12] font-extrabold tracking-tight text-[#16283a] sm:text-[35px]">
-                    Build more.
-                    <br />
-                    <span className="text-[#1b9b72]">Waste less.</span>
-                  </h1>
-                  <p className="mt-2 max-w-[440px] text-xs leading-relaxed text-[#6b7885]">
-                    Find quality surplus materials from verified sites around you — at prices
-                    that make every project go further.
-                  </p>
-                </div>
-
-                <div className="hidden text-right sm:block">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-[#dcece5] bg-[#f0f8f4] px-3 py-1.5 text-[9px] font-bold tracking-[0.7px] text-[#248360] uppercase">
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 rounded-full bg-[#24aa78] shadow-[0_0_0_4px_rgba(36,170,120,0.16)]"
-                    />
-                    <span>MARKETPLACE OPEN</span>
-                  </div>
-                  <small className="mt-2 block text-[10px] text-[#8d99a4]">
-                    {impact.activeLots} active lots · Local pickup &amp; delivery
-                  </small>
-                </div>
-              </div>
-
-              {/* Dark Navy Hero Card with AI Scan Reticle */}
+            <div className="space-y-5">
+              {/* Full-Width Prominent Rounded Search Bar */}
               <section
-                aria-label="Smart material scanning and sourcing"
-                className="relative flex min-h-[256px] overflow-hidden rounded-xl bg-[#14283a] text-white shadow-[0_12px_30px_rgba(28,48,64,0.1)]"
+                aria-label="Search construction materials"
+                className="w-full pt-0.5"
                 style={{ opacity: chromeRevealProgress }}
               >
-                <div className="relative z-10 flex w-full flex-col justify-center p-6 sm:w-[56%] sm:px-8 sm:py-7">
-                  <div className="inline-flex items-center gap-1.5 text-[9px] font-bold tracking-[1.4px] text-[#d8b87e] uppercase">
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>SMARTER MATERIAL SOURCING</span>
-                  </div>
-                  <h2 className="mt-3 font-display text-2xl leading-[1.08] font-extrabold tracking-tight sm:text-[30px]">
-                    See it. Scan it.
-                    <br />
-                    <span className="text-[#d9b875]">Save on it.</span>
-                  </h2>
-                  <p className="mt-2.5 max-w-[360px] text-xs leading-relaxed text-[#b5c1cb]">
-                    Use Gemini Vision scanning to auto-route surplus into the right compartment,
-                    estimate fair resale rates, and pin GPS pickup.
-                  </p>
-
-                  <div className="mt-4">
+                <div className="flex h-[50px] w-full items-center gap-2 rounded-full border border-[#cfd9e0] bg-white pr-2 pl-5 text-[#7a8793] shadow-[0_3px_14px_rgba(20,40,58,0.06)] transition-colors focus-within:border-[#1b9b72] focus-within:shadow-[0_6px_18px_rgba(27,155,114,0.12)] sm:h-[54px] sm:pl-6">
+                  <label htmlFor="global-material-search" className="sr-only">
+                    Search construction materials
+                  </label>
+                  <input
+                    id="global-material-search"
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      if (!isDiscoverActive) {
+                        setActiveWorkspace('discover');
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        window.setTimeout(() => {
+                          document
+                            .getElementById('marketplace')
+                            ?.scrollIntoView({ behavior: 'smooth' });
+                        }, 40);
+                      }
+                    }}
+                    placeholder="Search steel, cement, bricks, tiles, pipes, cables..."
+                    className="w-full min-w-0 bg-transparent text-sm text-[#172536] placeholder:text-[#8d99a4] focus:outline-none sm:text-[15px]"
+                  />
+                  {searchQuery && (
                     <button
                       type="button"
-                      onClick={() => switchWorkspace('sell')}
-                      className="inline-flex items-center gap-2.5 rounded-[5px] bg-[#d9b875] px-4 py-2.5 text-xs font-bold text-[#172b3b] shadow-sm transition-colors hover:bg-[#e8c98e]"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search query"
+                      className="shrink-0 rounded-full p-1.5 text-[#8d99a4] hover:bg-slate-100 hover:text-[#172536]"
                     >
-                      <span>Try AI material scan</span>
-                      <ScanLine className="h-4 w-4" aria-hidden="true" />
+                      <X className="h-4 w-4" aria-hidden="true" />
                     </button>
-                  </div>
-
-                  <div className="mt-3.5 flex items-center gap-1.5 text-[10px] text-[#9cb0c0]">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#80c9a9]" aria-hidden="true" />
-                    <span>AI suggestions are estimates. You confirm final lot details.</span>
-                  </div>
-                </div>
-
-                {/* Right Geometric Scan Graphic */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0 right-0 hidden h-full w-[58%] overflow-hidden bg-gradient-to-br from-[#263c4c] via-[#535e5c] to-[#293c49] sm:block"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#14283a] via-[#14283a]/75 to-transparent" />
-                  <div className="absolute right-24 -bottom-16 h-56 w-80 bg-gradient-to-br from-[#c1b7a0]/55 to-[#706f68]/45 [clip-path:polygon(15%_30%,70%_0,100%_25%,100%_100%,0_100%,0_50%)]" />
-
-                  <div className="absolute top-4 right-28 h-56 w-56 rounded-full border border-[#d5bd86]/35" />
-                  <div className="absolute -top-2 right-21 h-72 w-72 rounded-full border border-white/10" />
-
-                  <div className="absolute top-10 right-36 h-[170px] w-[210px] border border-[#e2c17d]/50">
-                    <span className="absolute -top-0.5 -left-0.5 h-4 w-4 border-t-2 border-l-2 border-[#e6c77f]" />
-                    <span className="absolute -top-0.5 -right-0.5 h-4 w-4 border-t-2 border-r-2 border-[#e6c77f]" />
-                    <span className="absolute -bottom-0.5 -left-0.5 h-4 w-4 border-b-2 border-l-2 border-[#e6c77f]" />
-                    <span className="absolute -right-0.5 -bottom-0.5 h-4 w-4 border-r-2 border-b-2 border-[#e6c77f]" />
-                    <span className="absolute top-1/2 right-0 left-0 h-px bg-[#a5e1c3] shadow-[0_0_12px_#83e1b5]" />
-                  </div>
-
-                  <div className="absolute right-8 bottom-6 min-w-[162px] rounded-lg bg-white px-3.5 py-2.5 text-[#263849] shadow-xl">
-                    <div className="flex items-center gap-1.5 text-[9px] font-bold tracking-wide text-[#5d6f7e]">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#24aa78]" />
-                      <span>MATERIAL DETECTED</span>
-                    </div>
-                    <strong className="mt-1 block font-display text-xs font-extrabold text-[#16283a]">
-                      Concrete blocks
-                    </strong>
-                    <small className="block text-[9px] text-[#8a969f]">
-                      AI match · Masonry compartment
-                    </small>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCameraSearchOpen(true)}
+                    aria-label="Camera visual material search"
+                    title="Search by camera or photo"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e3eaee] bg-[#f8fafb] text-[#39495a] transition-colors hover:border-[#1b9b72] hover:bg-[#e5f3ec] hover:text-[#17865f] sm:h-10 sm:w-10"
+                  >
+                    <Camera className="h-4.5 w-4.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      searchInputRef.current?.focus();
+                      window.setTimeout(() => {
+                        document
+                          .getElementById('marketplace')
+                          ?.scrollIntoView({ behavior: 'smooth' });
+                      }, 40);
+                    }}
+                    aria-label="Search materials"
+                    title="Search materials"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#14283a] text-white transition-colors hover:bg-[#1b9b72] sm:h-10 sm:w-10"
+                  >
+                    <Search className="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
               </section>
 
@@ -815,10 +749,9 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
                 </div>
               )}
 
-              {/* Browse by Material + Deals Near You + Right Rail */}
+              {/* Browse by Material + Full-Width Deals Grid */}
               <MarketplaceCatalogView
                 listings={listings}
-                reservations={reservations}
                 alerts={alerts}
                 savedIds={savedIds}
                 searchQuery={searchQuery}
@@ -841,8 +774,6 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
                   setReservingListing(item);
                 }}
                 onLocateOnMap={handleLocateListingOnMap}
-                onOpenImpactDashboard={() => openDashboardWithTab('impact')}
-                onOpenMapExplorer={() => switchWorkspace('map')}
               />
 
               {/* Bottom Promo Banner */}
@@ -917,6 +848,19 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
               onDeployed={handleOwnerDeployed}
               currentUser={currentUser}
               authToken={authToken}
+              initialScan={scannedSellPrefill}
+            />
+          )}
+
+          {/* LOGIN & SITE ACCOUNT VIEW */}
+          {activeWorkspace === 'login' && (
+            <LoginPageView
+              currentUser={currentUser}
+              onAuthSuccess={(user, token, adminNowConfigured) => {
+                onAuthSuccess(user, token, adminNowConfigured);
+              }}
+              onCompleteRedirect={() => switchWorkspace('discover')}
+              onOpenAccountDetails={() => setAccountModalOpen(true)}
             />
           )}
 
@@ -1038,6 +982,30 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
           switchWorkspace('discover');
         }}
         onJumpToMyListings={() => openDashboardWithTab('listings')}
+      />
+
+      <CameraSearchModal
+        isOpen={cameraSearchOpen}
+        onClose={() => setCameraSearchOpen(false)}
+        listings={listings}
+        buyerLocation={buyerLocation}
+        onApplySearch={(keyword, suggestedCompartment) => {
+          setOnlySaved(false);
+          setSearchQuery(keyword);
+          if (suggestedCompartment && suggestedCompartment !== 'all') {
+            setActiveCompartment(suggestedCompartment);
+          } else {
+            setActiveCompartment('all');
+          }
+          setActiveWorkspace('discover');
+          window.setTimeout(() => {
+            document.getElementById('marketplace')?.scrollIntoView({ behavior: 'smooth' });
+          }, 80);
+        }}
+        onListScannedMaterial={(result: ScanMaterialResult) => {
+          setScannedSellPrefill({ result });
+          switchWorkspace('sell');
+        }}
       />
     </div>
   );

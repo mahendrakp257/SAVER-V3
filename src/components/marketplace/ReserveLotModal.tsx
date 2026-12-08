@@ -13,6 +13,7 @@ import {
 import {
   calculateDistanceKm,
   calculateMiniTruckFee,
+  formatInr,
   getCompartmentMeta,
   getEffectiveUnitPrice,
   roundCurrency,
@@ -359,10 +360,10 @@ export const ReserveLotModal: React.FC<ReserveLotModalProps> = ({
                 <p className="mt-1 text-slate-600">{listing.description}</p>
                 <p className="mt-1.5 tabular-nums">
                   <span className="text-sm font-bold text-slate-900">
-                    ${effectiveUnit.toFixed(2)}/{listing.unit}
+                    {formatInr(effectiveUnit)}/{listing.unit}
                   </span>{' '}
                   <span className="text-slate-400 line-through">
-                    ${listing.marketPricePerUnit.toFixed(2)}
+                    {formatInr(listing.marketPricePerUnit)}
                   </span>{' '}
                   <span className="font-medium text-[#15803d]">
                     · {listing.quantityAvailable} {listing.unit} left · {listing.address}
@@ -481,13 +482,13 @@ export const ReserveLotModal: React.FC<ReserveLotModalProps> = ({
               <div>
                 <p className="text-slate-500">Total Payable</p>
                 <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
-                  ${confirmedPass.totalPaid.toFixed(2)}
+                  {formatInr(confirmedPass.totalPaid)}
                 </p>
               </div>
               <div>
                 <p className="text-slate-500">Buyer Savings vs Retail</p>
                 <p className="mt-0.5 text-base font-bold text-[#15803d] tabular-nums">
-                  ${savings.toFixed(2)} saved
+                  {formatInr(savings)} saved
                 </p>
               </div>
             </div>
@@ -544,7 +545,7 @@ export const ReserveLotModal: React.FC<ReserveLotModalProps> = ({
                         : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Self Pickup ($0)
+                    Self Pickup (₹0)
                   </button>
                   <button
                     type="button"
@@ -592,9 +593,11 @@ export const ReserveLotModal: React.FC<ReserveLotModalProps> = ({
             <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs">
               <div className="flex justify-between text-slate-600">
                 <span>
-                  Materials ({clampedQty} {listing.unit} × ${effectiveUnit.toFixed(2)})
+                  Materials ({clampedQty} {listing.unit} × {formatInr(effectiveUnit)})
                 </span>
-                <span className="tabular-nums font-medium text-slate-900">${materialSubtotal.toFixed(2)}</span>
+                <span className="tabular-nums font-medium text-slate-900">
+                  {formatInr(materialSubtotal)}
+                </span>
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>
@@ -602,11 +605,13 @@ export const ReserveLotModal: React.FC<ReserveLotModalProps> = ({
                     ? `Compact Mini-Truck (${distKm} km · ${totalWeightKg} kg)`
                     : 'Self-Pickup (Owner Driveway)'}
                 </span>
-                <span className="tabular-nums font-medium text-slate-900">${deliveryFee.toFixed(2)}</span>
+                <span className="tabular-nums font-medium text-slate-900">
+                  {formatInr(deliveryFee)}
+                </span>
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
-                <span>Total (You Save ${savings.toFixed(2)} vs Retail)</span>
-                <span className="tabular-nums text-[#15803d]">${grandTotal.toFixed(2)}</span>
+                <span>Total (You Save {formatInr(savings)} vs Retail)</span>
+                <span className="tabular-nums text-[#15803d]">{formatInr(grandTotal)}</span>
               </div>
             </div>
 
@@ -668,7 +673,7 @@ export const ReserveLotModal: React.FC<ReserveLotModalProps> = ({
                       </span>
                       {msg.offerPricePerUnit !== undefined && (
                         <span className="font-semibold text-[#15803d] tabular-nums">
-                          Offer: ${msg.offerPricePerUnit.toFixed(2)}/{listing.unit}
+                          Offer: {formatInr(msg.offerPricePerUnit)}/{listing.unit}
                         </span>
                       )}
                     </div>
@@ -694,14 +699,14 @@ export const ReserveLotModal: React.FC<ReserveLotModalProps> = ({
                 </div>
                 <div>
                   <label htmlFor="chat-offer" className="block text-xs font-medium text-slate-700">
-                    Optional Counter-Offer ($ / {listing.unit})
+                    Optional Counter-Offer (₹ / {listing.unit})
                   </label>
                   <input
                     id="chat-offer"
                     type="number"
-                    step="0.1"
-                    min={0.1}
-                    placeholder={`e.g. ${(effectiveUnit * 0.9).toFixed(2)}`}
+                    step="1"
+                    min={1}
+                    placeholder={`e.g. ${Math.round(effectiveUnit * 0.9)}`}
                     value={offerPriceInput}
                     onChange={(e) => setOfferPriceInput(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 tabular-nums placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"

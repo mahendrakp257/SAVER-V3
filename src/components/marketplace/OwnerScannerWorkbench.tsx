@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
 import {
   COMPARTMENTS,
   calculatePricingMetrics,
+  formatInr,
   getCompartmentMeta,
   getRecommendedPriceForCondition,
   roundCurrency,
@@ -26,6 +27,11 @@ import {
   ScanMaterialResult,
 } from '../../marketplace/types';
 
+export interface ScannedHandoffPayload {
+  result: ScanMaterialResult;
+  previewUrl?: string;
+}
+
 interface OwnerScannerWorkbenchProps {
   ownerCoords: Coordinates;
   onUpdateOwnerCoords: (coords: Coordinates) => void;
@@ -33,6 +39,7 @@ interface OwnerScannerWorkbenchProps {
   onDeployed: (listing: MaterialListing) => void;
   currentUser: PublicUserProfile | null;
   authToken: string | null;
+  initialScan?: ScannedHandoffPayload | null;
 }
 
 const SAMPLE_SITE_SCANS: Array<{
@@ -60,14 +67,39 @@ const SAMPLE_SITE_SCANS: Array<{
 async function urlToBase64(url: string): Promise<{ base64: string; mimeType: string }> {
   const res = await fetch(url);
   const blob = await res.blob();
-  const mimeType = blob.type || 'image/jpeg';
-  const base64 = await new Promise<string>((resolve, reject) => {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onloadend = () => resolve(String(reader.result ?? ''));
     reader.onerror = () => reject(new Error('Failed to read image bytes.'));
     reader.readAsDataURL(blob);
   });
-  return { base64, mimeType };
+  return compressDataUrl(dataUrl);
+}
+
+async function compressDataUrl(dataUrl: string): Promise<{ base64: string; mimeType: string }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 640;
+      const width = img.naturalWidth || 640;
+      const height = img.naturalHeight || 480;
+      const scale = Math.min(1, maxDim / Math.max(width, height));
+      const targetW = Math.max(1, Math.round(width * scale));
+      const targetH = Math.max(1, Math.round(height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve({ base64: canvas.toDataURL('image/jpeg', 0.78), mimeType: 'image/jpeg' });
+        return;
+      }
+      resolve({ base64: dataUrl, mimeType: 'image/jpeg' });
+    };
+    img.onerror = () => resolve({ base64: dataUrl, mimeType: 'image/jpeg' });
+    img.src = dataUrl;
+  });
 }
 
 export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
@@ -77,6 +109,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
   onDeployed,
   currentUser,
   authToken,
+  initialScan,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const extraPhotoInputRef = useRef<HTMLInputElement>(null);
@@ -103,8 +136,8 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
     useState<ConditionGrade>('Brand New');
   const [quantity, setQuantity] = useState<number>(15);
   const [unit, setUnit] = useState<string>('bags');
-  const [marketPrice, setMarketPrice] = useState<number>(12.0);
-  const [sellingPrice, setSellingPrice] = useState<number>(8.4);
+  const [marketPrice, setMarketPrice] = useState<number>(410);
+  const [sellingPrice, setSellingPrice] = useState<number>(320);
   const [weightKgPerUnit, setWeightKgPerUnit] = useState<number>(50);
   const [co2KgPerUnit, setCo2KgPerUnit] = useState<number>(36);
   const [allowPartialPickup, setAllowPartialPickup] = useState<boolean>(true);
@@ -120,6 +153,31 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
   const [deployFeedback, setDeployFeedback] = useState<string | null>(null);
   const [deployError, setDeployError] = useState<string | null>(null);
   const [routedHighlight, setRoutedHighlight] = useState<CompartmentId | null>(null);
+
+  useEffect(() => {
+    if (!initialScan?.result) return;
+    const { result, previewUrl: scannedPreview } = initialScan;
+    setTitle(result.materialName);
+    setCompartment(result.compartment);
+    setRoutedHighlight(result.compartment);
+    setConditionGrade(result.conditionGrade);
+    setQuantity(result.detectedQuantity);
+    setUnit(result.unit);
+    setMarketPrice(result.currentMarketPrice);
+    setSellingPrice(result.recommendedResalePrice);
+    setWeightKgPerUnit(result.weightKgPerUnit);
+    setCo2KgPerUnit(result.co2KgPerUnit);
+    if (scannedPreview) {
+      setPreviewUrl(scannedPreview);
+      setGalleryImages((prev) =>
+        [scannedPreview, ...prev.filter((u) => u !== scannedPreview)].slice(0, 5)
+      );
+    }
+    const compMeta = getCompartmentMeta(result.compartment);
+    setScanStatus(
+      `Imported camera scan -> routed to "${compMeta.label}". ${result.confidenceNote}`
+    );
+  }, [initialScan]);
 
   const effectivePreviewPrice = clearanceMode
     ? roundCurrency(sellingPrice * 0.9)
@@ -191,7 +249,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
 
     files.forEach((file, idx) => {
       const reader = new FileReader();
-      reader.onloadend = () => {
+      reader.onloadend = async () => {
         const dataUrl = String(reader.result ?? '');
         if (!dataUrl) return;
         setGalleryImages((prev) =>
@@ -200,10 +258,11 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
             : Array.from(new Set([...prev, dataUrl])).slice(0, 5)
         );
         if (idx === 0) {
-          setUploadedBase64(dataUrl);
-          setUploadedMimeType(file.type || 'image/jpeg');
+          const compressed = await compressDataUrl(dataUrl);
+          setUploadedBase64(compressed.base64);
+          setUploadedMimeType(compressed.mimeType);
           setPreviewUrl(dataUrl);
-          void runGeminiScan(dataUrl, file.type || 'image/jpeg', scanNote, dataUrl);
+          void runGeminiScan(compressed.base64, compressed.mimeType, scanNote, dataUrl);
         }
       };
       reader.readAsDataURL(file);
@@ -532,6 +591,92 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                 {scanError}
               </div>
             )}
+
+            {/* Direct Sell Image Price Card: Today's Price & Your Sell Price */}
+            <div
+              aria-label="Today's market price and selling price"
+              className="mt-4 rounded-xl border border-[#cde3d7] bg-[#f4faf7] p-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#14283a]">
+                  Today&apos;s Price &amp; Your Sell Price
+                </span>
+                <span className="rounded bg-[#dff2e7] px-2 py-0.5 text-[10px] font-bold text-[#15803d] tabular-nums">
+                  {pricing.discountPercent}% off today&apos;s rate
+                </span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="scan-today-price"
+                    className="block text-[11px] font-medium text-[#4a5c6b]"
+                  >
+                    Today&apos;s Price (₹/{unit || 'unit'})
+                  </label>
+                  <input
+                    id="scan-today-price"
+                    type="number"
+                    min={1}
+                    step="1"
+                    value={marketPrice}
+                    onChange={(e) => {
+                      const nextMarket = Math.max(1, Number(e.target.value) || 1);
+                      setMarketPrice(nextMarket);
+                      if (sellingPrice > nextMarket) {
+                        setSellingPrice(roundCurrency(nextMarket * 0.7));
+                      }
+                    }}
+                    className="mt-1 w-full rounded-lg border border-[#d6e4dd] bg-white px-2.5 py-1.5 text-sm font-bold text-[#172536] tabular-nums focus:border-[#15803d] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="scan-sell-price"
+                    className="block text-[11px] font-medium text-[#4a5c6b]"
+                  >
+                    Sell For (₹/{unit || 'unit'})
+                  </label>
+                  <input
+                    id="scan-sell-price"
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={sellingPrice}
+                    onChange={(e) => setSellingPrice(Math.max(0, Number(e.target.value) || 0))}
+                    className="mt-1 w-full rounded-lg border border-[#15803d]/40 bg-white px-2.5 py-1.5 text-sm font-bold text-[#15803d] tabular-nums focus:border-[#15803d] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="scan-sell-qty"
+                    className="block text-[11px] font-medium text-[#4a5c6b]"
+                  >
+                    Quantity ({unit || 'units'})
+                  </label>
+                  <input
+                    id="scan-sell-qty"
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={quantity}
+                    onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+                    className="mt-1 w-full rounded-lg border border-[#d6e4dd] bg-white px-2.5 py-1.5 text-sm font-bold text-[#172536] tabular-nums focus:border-[#15803d] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#d8eae0] pt-2 text-[11px] text-[#39495a] tabular-nums">
+                <span>
+                  Today&apos;s Market Value: <del className="text-[#7c8c99]">{formatInr(pricing.marketTotal)}</del>
+                </span>
+                <span className="font-bold text-[#14283a]">
+                  Total You Receive: <span className="text-[#15803d]">{formatInr(pricing.buyerTotal)}</span>
+                </span>
+              </div>
+            </div>
           </div>
 
           {/* Automatic Compartment Routing Visual Grid */}
@@ -586,7 +731,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
         <div className="space-y-6 border-t border-slate-200 pt-6 lg:col-span-7 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              3. Market Price vs. Your Selling Price &amp; Quantity
+              3. Material Details &amp; Pricing Summary
             </h3>
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -675,16 +820,16 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   htmlFor="owner-market-price"
                   className="block text-xs font-medium text-slate-700"
                 >
-                  Current Market Price ($ / {unit || 'unit'})
+                  Current Market Price (₹ / {unit || 'unit'})
                 </label>
                 <input
                   id="owner-market-price"
                   type="number"
-                  step="0.1"
-                  min={0.1}
+                  step="1"
+                  min={1}
                   value={marketPrice}
                   onChange={(e) => {
-                    const nextMarket = Math.max(0.1, Number(e.target.value) || 0.1);
+                    const nextMarket = Math.max(1, Number(e.target.value) || 1);
                     setMarketPrice(nextMarket);
                     if (sellingPrice > nextMarket) {
                       setSellingPrice(roundCurrency(nextMarket * 0.7));
@@ -699,12 +844,12 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   htmlFor="owner-selling-price"
                   className="block text-xs font-medium text-slate-700"
                 >
-                  Your Selling Price ($ / {unit || 'unit'})
+                  Your Selling Price (₹ / {unit || 'unit'})
                 </label>
                 <input
                   id="owner-selling-price"
                   type="number"
-                  step="0.1"
+                  step="1"
                   min={0}
                   value={sellingPrice}
                   onChange={(e) => setSellingPrice(Math.max(0, Number(e.target.value) || 0))}
@@ -719,7 +864,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                 <span className="text-emerald-950">
                   Recommended for {conditionGrade}:{' '}
                   <strong className="tabular-nums">
-                    ${recommendedRange.minPrice.toFixed(2)} – ${recommendedRange.maxPrice.toFixed(2)}
+                    {formatInr(recommendedRange.minPrice)} – {formatInr(recommendedRange.maxPrice)}
                   </strong>
                 </span>
                 <div className="flex items-center gap-2.5">
@@ -728,7 +873,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                     onClick={() => setSellingPrice(recommendedRange.suggestedPrice)}
                     className="rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#15803d] hover:bg-emerald-50"
                   >
-                    Apply Suggested (${recommendedRange.suggestedPrice.toFixed(2)})
+                    Apply Suggested ({formatInr(recommendedRange.suggestedPrice)})
                   </button>
                   <span className="font-semibold text-[#15803d] tabular-nums">
                     {pricing.discountPercent}% off · {pricing.recoveryLabel}
@@ -738,9 +883,9 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
               <input
                 type="range"
                 aria-label="Adjust selling price relative to market price"
-                min={roundCurrency(Math.max(0.1, marketPrice * 0.2))}
-                max={roundCurrency(Math.max(0.5, marketPrice * 0.95))}
-                step={marketPrice < 5 ? 0.05 : 0.25}
+                min={Math.round(Math.max(1, marketPrice * 0.2))}
+                max={Math.round(Math.max(5, marketPrice * 0.95))}
+                step={marketPrice < 100 ? 1 : 5}
                 value={Math.min(marketPrice * 0.95, sellingPrice)}
                 onChange={(e) => setSellingPrice(roundCurrency(Number(e.target.value)))}
                 className="mt-3 w-full accent-[#15803d]"
@@ -749,19 +894,19 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                 <div>
                   <p className="text-slate-600">Market Lot Value</p>
                   <p className="mt-0.5 font-semibold text-slate-500 line-through tabular-nums">
-                    ${pricing.marketTotal.toFixed(2)}
+                    {formatInr(pricing.marketTotal)}
                   </p>
                 </div>
                 <div>
                   <p className="text-slate-600">Your Payout ({quantity} {unit})</p>
                   <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
-                    ${pricing.buyerTotal.toFixed(2)}
+                    {formatInr(pricing.buyerTotal)}
                   </p>
                 </div>
                 <div>
                   <p className="text-slate-600">Buyer Cash Saved</p>
                   <p className="mt-0.5 font-semibold text-[#15803d] tabular-nums">
-                    ${pricing.buyerSavingsTotal.toFixed(2)}
+                    {formatInr(pricing.buyerSavingsTotal)}
                   </p>
                 </div>
               </div>
