@@ -1,0 +1,10 @@
+{
+  "name": "SAVER",
+  "description": "SAVER — Surplus Building Material Recovery & Delivery Platform.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
