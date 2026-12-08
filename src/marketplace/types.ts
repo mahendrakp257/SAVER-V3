@@ -129,6 +129,8 @@ export interface ScanMaterialResult {
   detectedQuantity: number;
   unit: string;
   conditionGrade: ConditionGrade;
+  marketPriceMin: number;
+  marketPriceMax: number;
   currentMarketPrice: number;
   recommendedResalePrice: number;
   weightKgPerUnit: number;

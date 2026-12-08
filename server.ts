@@ -1194,7 +1194,12 @@ Classify it into one exact compartment ID:
 - "painting" (interior/exterior emulsion paint, primers, wall putty, rollers)
 - "other" (TMT steel rebar, structural angles, steel beams, mesh, hardware)
 Classify conditionGrade strictly into one of: "Brand New", "Unused Surplus", "Slightly Used", or "Reusable".
-Estimate today's realistic current Indian Rupee (INR) unit market price in India, a competitive discounted surplus selling price per unit in INR, approximate quantity visible, weight per unit (kg), and embodied CO2 saved per unit (kg).`,
+Analyze the item in the photo and estimate the Indian market retail selling price range per unit in Indian Rupees (INR):
+- "marketPriceMin": lowest typical market selling price per unit in India (INR)
+- "marketPriceMax": highest typical market selling price per unit in India (INR)
+- "currentMarketPrice": typical midpoint market selling price per unit in India (INR)
+- "recommendedResalePrice": competitive discounted surplus selling price per unit in INR
+Also estimate approximate quantity visible, weight per unit (kg), and embodied CO2 saved per unit (kg).`,
       });
 
       const response = await ai.models.generateContent({
@@ -1212,6 +1217,8 @@ Estimate today's realistic current Indian Rupee (INR) unit market price in India
               detectedQuantity: { type: Type.INTEGER },
               unit: { type: Type.STRING },
               conditionGrade: { type: Type.STRING },
+              marketPriceMin: { type: Type.NUMBER },
+              marketPriceMax: { type: Type.NUMBER },
               currentMarketPrice: { type: Type.NUMBER },
               recommendedResalePrice: { type: Type.NUMBER },
               weightKgPerUnit: { type: Type.NUMBER },
@@ -1224,6 +1231,8 @@ Estimate today's realistic current Indian Rupee (INR) unit market price in India
               'detectedQuantity',
               'unit',
               'conditionGrade',
+              'marketPriceMin',
+              'marketPriceMax',
               'currentMarketPrice',
               'recommendedResalePrice',
               'weightKgPerUnit',
@@ -1254,8 +1263,33 @@ Estimate today's realistic current Indian Rupee (INR) unit market price in India
         ? (parsed.conditionGrade as ConditionGrade)
         : 'Brand New';
 
-      const currentMarketPrice = Math.round(
+      const fallbackMarket = Math.round(
         Math.max(5, Number(parsed.currentMarketPrice) || 950)
+      );
+      const parsedMin = Number(parsed.marketPriceMin);
+      const parsedMax = Number(parsed.marketPriceMax);
+      let marketPriceMin =
+        Number.isFinite(parsedMin) && parsedMin > 0
+          ? Math.round(parsedMin)
+          : Math.round(Math.max(1, fallbackMarket * 0.85));
+      let marketPriceMax =
+        Number.isFinite(parsedMax) && parsedMax > 0
+          ? Math.round(parsedMax)
+          : Math.round(Math.max(marketPriceMin, fallbackMarket * 1.15));
+      if (marketPriceMax < marketPriceMin) {
+        [marketPriceMin, marketPriceMax] = [marketPriceMax, marketPriceMin];
+      }
+      const rawMid = Number(parsed.currentMarketPrice);
+      const currentMarketPrice = Math.round(
+        Math.min(
+          marketPriceMax,
+          Math.max(
+            marketPriceMin,
+            Number.isFinite(rawMid) && rawMid > 0
+              ? rawMid
+              : Math.round((marketPriceMin + marketPriceMax) / 2)
+          )
+        )
       );
       const recommendedResalePrice = Math.round(
         Math.min(
@@ -1273,6 +1307,8 @@ Estimate today's realistic current Indian Rupee (INR) unit market price in India
             ? parsed.unit.trim()
             : 'units',
         conditionGrade,
+        marketPriceMin,
+        marketPriceMax,
         currentMarketPrice,
         recommendedResalePrice,
         weightKgPerUnit: Math.max(1, Math.round(Number(parsed.weightKgPerUnit) || 18)),

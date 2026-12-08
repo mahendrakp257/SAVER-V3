@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bell,
-  Camera,
   ChevronDown,
   CircleHelp,
   Compass,
@@ -13,7 +12,6 @@ import {
   MapPin,
   Plus,
   RotateCcw,
-  ScanLine,
   Search,
   ShoppingBag,
   Truck,
@@ -28,20 +26,15 @@ import {
   NearbyAlert,
   PublicUserProfile,
   ReservationRecord,
-  ScanMaterialResult,
   SellerReview,
 } from '../marketplace/types';
 import { AboutView } from './marketplace/AboutView';
 import { AccountModal } from './marketplace/AccountModal';
-import { CameraSearchModal } from './marketplace/CameraSearchModal';
 import { DashboardTab, DashboardView } from './marketplace/DashboardView';
 import { LiveLocationMap } from './marketplace/LiveLocationMap';
 import { LoginPageView } from './marketplace/LoginPageView';
 import { MarketplaceCatalogView } from './marketplace/MarketplaceCatalogView';
-import {
-  OwnerScannerWorkbench,
-  ScannedHandoffPayload,
-} from './marketplace/OwnerScannerWorkbench';
+import { OwnerScannerWorkbench } from './marketplace/OwnerScannerWorkbench';
 import { ReserveLotModal } from './marketplace/ReserveLotModal';
 
 export type WorkspaceMode =
@@ -152,21 +145,15 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
   const [selectedMapListingId, setSelectedMapListingId] = useState<string | null>(null);
 
   // Owner Deployment & Map Coordinate Pick State
-  const [ownerCoords, setOwnerCoords] = useState<Coordinates>({
-    lat: 12.9784,
-    lng: 77.6408,
-  });
+  const [ownerCoords, setOwnerCoords] = useState<Coordinates | null>(null);
   const [mapPickMode, setMapPickMode] = useState<boolean>(false);
 
   // Buyer Reservation, Chat & Reviews Modal State
   const [reservingListing, setReservingListing] = useState<MaterialListing | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<'reserve' | 'chat' | 'reviews'>('reserve');
 
-  // Account Modal & Camera Search Modal
+  // Account Modal
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
-  const [cameraSearchOpen, setCameraSearchOpen] = useState<boolean>(false);
-  const [scannedSellPrefill, setScannedSellPrefill] =
-    useState<ScannedHandoffPayload | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -341,32 +328,6 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
 
           <button
             type="button"
-            onClick={() => switchWorkspace('sell')}
-            aria-current={activeWorkspace === 'sell' ? 'page' : undefined}
-            className={`relative flex h-[41px] items-center gap-3 rounded-lg px-3 text-left text-xs font-semibold transition-colors ${
-              activeWorkspace === 'sell'
-                ? 'bg-[#203346] text-white'
-                : 'text-[#aab7c3] hover:bg-[#203346]/70 hover:text-white'
-            }`}
-          >
-            {activeWorkspace === 'sell' && (
-              <span
-                aria-hidden="true"
-                className="absolute top-2 -left-[17px] h-6 w-[3px] rounded-r bg-[#d6b16f]"
-              />
-            )}
-            <ScanLine
-              className={`h-4 w-4 shrink-0 ${activeWorkspace === 'sell' ? 'text-[#e2bf7d]' : ''}`}
-              aria-hidden="true"
-            />
-            <span>AI material scan</span>
-            <span className="ml-auto rounded bg-[#284c47] px-1.5 py-0.5 text-[8px] font-bold text-[#75d2ad]">
-              AI
-            </span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => switchWorkspace('map')}
             aria-current={activeWorkspace === 'map' ? 'page' : undefined}
             className={`relative flex h-[41px] items-center gap-3 rounded-lg px-3 text-left text-xs font-semibold transition-colors ${
@@ -433,10 +394,30 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
           <button
             type="button"
             onClick={() => switchWorkspace('sell')}
-            className="flex h-[41px] items-center gap-3 rounded-lg px-3 text-left text-xs font-semibold text-[#aab7c3] transition-colors hover:bg-[#203346]/70 hover:text-white"
+            aria-current={activeWorkspace === 'sell' ? 'page' : undefined}
+            className={`relative flex h-[41px] items-center gap-3 rounded-lg px-3 text-left text-xs font-semibold transition-colors ${
+              activeWorkspace === 'sell'
+                ? 'bg-[#203346] text-white'
+                : 'text-[#aab7c3] hover:bg-[#203346]/70 hover:text-white'
+            }`}
           >
-            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {activeWorkspace === 'sell' && (
+              <span
+                aria-hidden="true"
+                className="absolute top-2 -left-[17px] h-6 w-[3px] rounded-r bg-[#d6b16f]"
+              />
+            )}
+            <Plus
+              className={`h-4 w-4 shrink-0 ${activeWorkspace === 'sell' ? 'text-[#e2bf7d]' : ''}`}
+              aria-hidden="true"
+            />
             <span>Sell materials</span>
+            {activeWorkspace === 'sell' && (
+              <span
+                aria-hidden="true"
+                className="ml-auto h-1.5 w-1.5 rounded-full bg-[#d7b779]"
+              />
+            )}
           </button>
 
           <button
@@ -678,15 +659,6 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setCameraSearchOpen(true)}
-                    aria-label="Camera visual material search"
-                    title="Search by camera or photo"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e3eaee] bg-[#f8fafb] text-[#39495a] transition-colors hover:border-[#1b9b72] hover:bg-[#e5f3ec] hover:text-[#17865f] sm:h-10 sm:w-10"
-                  >
-                    <Camera className="h-4.5 w-4.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => {
                       searchInputRef.current?.focus();
                       window.setTimeout(() => {
@@ -790,7 +762,7 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
                       Have surplus materials on site?
                     </strong>
                     <span className="block text-[11px] text-[#7a8793]">
-                      Turn idle inventory into recovered value with AI compartment scanning on SAVER.
+                      List idle inventory and analyze market price ranges with AI in Sell materials.
                     </span>
                   </div>
                 </div>
@@ -848,7 +820,6 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
               onDeployed={handleOwnerDeployed}
               currentUser={currentUser}
               authToken={authToken}
-              initialScan={scannedSellPrefill}
             />
           )}
 
@@ -982,30 +953,6 @@ export const AppOptionsView: React.FC<AppOptionsViewProps> = ({
           switchWorkspace('discover');
         }}
         onJumpToMyListings={() => openDashboardWithTab('listings')}
-      />
-
-      <CameraSearchModal
-        isOpen={cameraSearchOpen}
-        onClose={() => setCameraSearchOpen(false)}
-        listings={listings}
-        buyerLocation={buyerLocation}
-        onApplySearch={(keyword, suggestedCompartment) => {
-          setOnlySaved(false);
-          setSearchQuery(keyword);
-          if (suggestedCompartment && suggestedCompartment !== 'all') {
-            setActiveCompartment(suggestedCompartment);
-          } else {
-            setActiveCompartment('all');
-          }
-          setActiveWorkspace('discover');
-          window.setTimeout(() => {
-            document.getElementById('marketplace')?.scrollIntoView({ behavior: 'smooth' });
-          }, 80);
-        }}
-        onListScannedMaterial={(result: ScanMaterialResult) => {
-          setScannedSellPrefill({ result });
-          switchWorkspace('sell');
-        }}
       />
     </div>
   );

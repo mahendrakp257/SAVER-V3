@@ -1,13 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
   Compass,
+  Image as ImageIcon,
   Layers,
   MapPin,
   Plus,
   Sparkles,
-  Upload,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import {
@@ -27,53 +28,13 @@ import {
   ScanMaterialResult,
 } from '../../marketplace/types';
 
-export interface ScannedHandoffPayload {
-  result: ScanMaterialResult;
-  previewUrl?: string;
-}
-
 interface OwnerScannerWorkbenchProps {
-  ownerCoords: Coordinates;
+  ownerCoords: Coordinates | null;
   onUpdateOwnerCoords: (coords: Coordinates) => void;
   onRequestMapPick: () => void;
   onDeployed: (listing: MaterialListing) => void;
   currentUser: PublicUserProfile | null;
   authToken: string | null;
-  initialScan?: ScannedHandoffPayload | null;
-}
-
-const SAMPLE_SITE_SCANS: Array<{
-  label: string;
-  imageUrl: string;
-  note: string;
-}> = [
-  {
-    label: 'Scan Cement & Bricks',
-    imageUrl: '/src/assets/images/mat_cement_bags_1796623643802.jpg',
-    note: 'Leftover Portland cement bags on pallet from finished build',
-  },
-  {
-    label: 'Scan Steel Rebar',
-    imageUrl: '/src/assets/images/mat_steel_rebar_1796623644635.jpg',
-    note: 'Unused bundled 12mm ribbed rebar rods and steel angles',
-  },
-  {
-    label: 'Scan Porcelain Tiles',
-    imageUrl: '/src/assets/images/mat_ceramic_tiles_1796623645333.jpg',
-    note: 'Unopened boxes of matte grey porcelain tiles',
-  },
-];
-
-async function urlToBase64(url: string): Promise<{ base64: string; mimeType: string }> {
-  const res = await fetch(url);
-  const blob = await res.blob();
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('Failed to read image bytes.'));
-    reader.readAsDataURL(blob);
-  });
-  return compressDataUrl(dataUrl);
 }
 
 async function compressDataUrl(dataUrl: string): Promise<{ base64: string; mimeType: string }> {
@@ -109,81 +70,65 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
   onDeployed,
   currentUser,
   authToken,
-  initialScan,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const extraPhotoInputRef = useRef<HTMLInputElement>(null);
 
   const [scanNote, setScanNote] = useState('');
-  const [previewUrl, setPreviewUrl] = useState<string>(
-    '/src/assets/images/mat_cement_bags_1796623643802.jpg'
-  );
-  const [galleryImages, setGalleryImages] = useState<string[]>([
-    '/src/assets/images/mat_cement_bags_1796623643802.jpg',
-  ]);
+  const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [galleryImages, setGalleryImages] = useState<string[]>([]);
   const [uploadedBase64, setUploadedBase64] = useState<string>('');
   const [uploadedMimeType, setUploadedMimeType] = useState<string>('image/jpeg');
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
+  const [aiMarketPriceRange, setAiMarketPriceRange] = useState<{
+    min: number;
+    max: number;
+  } | null>(null);
 
-  const [title, setTitle] = useState('OPC 53 Surplus Cement Bags (50kg)');
-  const [description, setDescription] = useState(
-    'Unopened moisture-sealed bags stored on raised timber pallets under cover after completion.'
-  );
-  const [compartment, setCompartment] = useState<CompartmentId>('masonry');
-  const [conditionGrade, setConditionGrade] =
-    useState<ConditionGrade>('Brand New');
-  const [quantity, setQuantity] = useState<number>(15);
-  const [unit, setUnit] = useState<string>('bags');
-  const [marketPrice, setMarketPrice] = useState<number>(410);
-  const [sellingPrice, setSellingPrice] = useState<number>(320);
-  const [weightKgPerUnit, setWeightKgPerUnit] = useState<number>(50);
-  const [co2KgPerUnit, setCo2KgPerUnit] = useState<number>(36);
-  const [allowPartialPickup, setAllowPartialPickup] = useState<boolean>(true);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [compartment, setCompartment] = useState<CompartmentId | ''>('');
+  const [conditionGrade, setConditionGrade] = useState<ConditionGrade | ''>('');
+  const [quantity, setQuantity] = useState<string>('');
+  const [unit, setUnit] = useState<string>('');
+  const [marketPrice, setMarketPrice] = useState<string>('');
+  const [sellingPrice, setSellingPrice] = useState<string>('');
+  const [weightKgPerUnit, setWeightKgPerUnit] = useState<string>('');
+  const [co2KgPerUnit, setCo2KgPerUnit] = useState<string>('');
+  const [allowPartialPickup, setAllowPartialPickup] = useState<boolean>(false);
   const [clearanceMode, setClearanceMode] = useState<boolean>(false);
-  const [invoiceVerified, setInvoiceVerified] = useState<boolean>(true);
+  const [invoiceVerified, setInvoiceVerified] = useState<boolean>(false);
 
-  const [siteName, setSiteName] = useState('Completed Villa #204');
-  const [ownerName, setOwnerName] = useState('Site Owner');
-  const [address, setAddress] = useState('HAL 2nd Stage, Indiranagar, Bengaluru');
-  const [pickupWindow, setPickupWindow] = useState('Today 2:00 PM – 6:30 PM');
+  const [siteName, setSiteName] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [address, setAddress] = useState('');
+  const [pickupWindow, setPickupWindow] = useState('');
 
   const [deploying, setDeploying] = useState(false);
   const [deployFeedback, setDeployFeedback] = useState<string | null>(null);
   const [deployError, setDeployError] = useState<string | null>(null);
   const [routedHighlight, setRoutedHighlight] = useState<CompartmentId | null>(null);
 
-  useEffect(() => {
-    if (!initialScan?.result) return;
-    const { result, previewUrl: scannedPreview } = initialScan;
-    setTitle(result.materialName);
-    setCompartment(result.compartment);
-    setRoutedHighlight(result.compartment);
-    setConditionGrade(result.conditionGrade);
-    setQuantity(result.detectedQuantity);
-    setUnit(result.unit);
-    setMarketPrice(result.currentMarketPrice);
-    setSellingPrice(result.recommendedResalePrice);
-    setWeightKgPerUnit(result.weightKgPerUnit);
-    setCo2KgPerUnit(result.co2KgPerUnit);
-    if (scannedPreview) {
-      setPreviewUrl(scannedPreview);
-      setGalleryImages((prev) =>
-        [scannedPreview, ...prev.filter((u) => u !== scannedPreview)].slice(0, 5)
-      );
-    }
-    const compMeta = getCompartmentMeta(result.compartment);
-    setScanStatus(
-      `Imported camera scan -> routed to "${compMeta.label}". ${result.confidenceNote}`
-    );
-  }, [initialScan]);
+  const numericMarketPrice = Number(marketPrice) || 0;
+  const numericSellingPrice = sellingPrice.trim() === '' ? 0 : Math.max(0, Number(sellingPrice) || 0);
+  const numericQuantity = Number(quantity) || 0;
+  const hasMarketPrice = numericMarketPrice > 0;
+  const hasSellingPrice = sellingPrice.trim() !== '' && Number.isFinite(Number(sellingPrice));
 
   const effectivePreviewPrice = clearanceMode
-    ? roundCurrency(sellingPrice * 0.9)
-    : sellingPrice;
-  const pricing = calculatePricingMetrics(marketPrice, effectivePreviewPrice, quantity);
-  const recommendedRange = getRecommendedPriceForCondition(marketPrice, conditionGrade);
+    ? roundCurrency(numericSellingPrice * 0.9)
+    : numericSellingPrice;
+  const pricing = calculatePricingMetrics(
+    hasMarketPrice ? numericMarketPrice : 0,
+    effectivePreviewPrice,
+    numericQuantity
+  );
+  const recommendedRange =
+    hasMarketPrice && conditionGrade
+      ? getRecommendedPriceForCondition(numericMarketPrice, conditionGrade)
+      : null;
 
   const runGeminiScan = async (
     base64: string,
@@ -193,7 +138,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
   ) => {
     setScanning(true);
     setScanError(null);
-    setScanStatus('Scanning material with Gemini Vision and routing to compartment...');
+    setScanStatus('Analyzing material photo and market selling price range with Gemini AI...');
     try {
       const response = await fetch('/api/scan-material', {
         method: 'POST',
@@ -214,12 +159,16 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
       setCompartment(payload.compartment);
       setRoutedHighlight(payload.compartment);
       setConditionGrade(payload.conditionGrade);
-      setQuantity(payload.detectedQuantity);
+      setQuantity(String(payload.detectedQuantity));
       setUnit(payload.unit);
-      setMarketPrice(payload.currentMarketPrice);
-      setSellingPrice(payload.recommendedResalePrice);
-      setWeightKgPerUnit(payload.weightKgPerUnit);
-      setCo2KgPerUnit(payload.co2KgPerUnit);
+      setMarketPrice(String(payload.currentMarketPrice));
+      setSellingPrice(String(payload.recommendedResalePrice));
+      setWeightKgPerUnit(String(payload.weightKgPerUnit));
+      setCo2KgPerUnit(String(payload.co2KgPerUnit));
+      setAiMarketPriceRange({
+        min: payload.marketPriceMin ?? Math.round(payload.currentMarketPrice * 0.85),
+        max: payload.marketPriceMax ?? Math.round(payload.currentMarketPrice * 1.15),
+      });
       if (displayPreview) {
         setPreviewUrl(displayPreview);
         setGalleryImages((prev) =>
@@ -229,7 +178,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
 
       const compMeta = getCompartmentMeta(payload.compartment);
       setScanStatus(
-        `Scanned & automatically routed to "${compMeta.label}" compartment. ${payload.confidenceNote}`
+        `AI analyzed & routed to "${compMeta.label}" compartment. ${payload.confidenceNote}`
       );
     } catch (err: unknown) {
       setScanStatus(null);
@@ -276,29 +225,15 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
       reader.onloadend = () => {
         const dataUrl = String(reader.result ?? '');
         if (!dataUrl) return;
-        setGalleryImages((prev) => Array.from(new Set([...prev, dataUrl])).slice(0, 5));
+        setGalleryImages((prev) => {
+          const next = Array.from(new Set([...prev, dataUrl])).slice(0, 5);
+          return next;
+        });
+        setPreviewUrl((prev) => prev || dataUrl);
       };
       reader.readAsDataURL(file);
     });
     e.target.value = '';
-  };
-
-  const handleSampleScan = async (sample: (typeof SAMPLE_SITE_SCANS)[number]) => {
-    setScanNote(sample.note);
-    setPreviewUrl(sample.imageUrl);
-    setGalleryImages((prev) =>
-      [sample.imageUrl, ...prev.filter((u) => u !== sample.imageUrl)].slice(0, 5)
-    );
-    try {
-      const { base64, mimeType } = await urlToBase64(sample.imageUrl);
-      setUploadedBase64(base64);
-      setUploadedMimeType(mimeType);
-      await runGeminiScan(base64, mimeType, sample.note, sample.imageUrl);
-    } catch (err: unknown) {
-      setScanError(
-        err instanceof Error ? err.message : 'Unable to load sample image.'
-      );
-    }
   };
 
   const handleCaptureGps = () => {
@@ -321,6 +256,34 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
     );
   };
 
+  const resetFormFields = () => {
+    setScanNote('');
+    setPreviewUrl('');
+    setGalleryImages([]);
+    setUploadedBase64('');
+    setAiMarketPriceRange(null);
+    setScanStatus(null);
+    setScanError(null);
+    setTitle('');
+    setDescription('');
+    setCompartment('');
+    setConditionGrade('');
+    setQuantity('');
+    setUnit('');
+    setMarketPrice('');
+    setSellingPrice('');
+    setWeightKgPerUnit('');
+    setCo2KgPerUnit('');
+    setAllowPartialPickup(false);
+    setClearanceMode(false);
+    setInvoiceVerified(false);
+    setSiteName('');
+    setOwnerName('');
+    setAddress('');
+    setPickupWindow('');
+    setRoutedHighlight(null);
+  };
+
   const handleDeploy = async (e: React.FormEvent) => {
     e.preventDefault();
     setDeployError(null);
@@ -330,8 +293,28 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
       setDeployError('Enter a material name before deploying.');
       return;
     }
-    if (quantity <= 0) {
+    if (!compartment) {
+      setDeployError('Select a destination compartment before deploying.');
+      return;
+    }
+    if (!conditionGrade) {
+      setDeployError('Select the material condition before deploying.');
+      return;
+    }
+    if (!Number.isFinite(numericQuantity) || numericQuantity <= 0) {
       setDeployError('Quantity must be at least 1.');
+      return;
+    }
+    if (!Number.isFinite(numericMarketPrice) || numericMarketPrice <= 0) {
+      setDeployError('Enter a valid current market price greater than zero.');
+      return;
+    }
+    if (!hasSellingPrice || numericSellingPrice < 0) {
+      setDeployError('Enter a valid selling price.');
+      return;
+    }
+    if (!ownerCoords) {
+      setDeployError('Pin your site location using "Use My Live GPS" or "Pick on Live Map" before deploying.');
       return;
     }
 
@@ -355,24 +338,24 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
           description: description.trim(),
           compartment,
           conditionGrade,
-          quantityAvailable: quantity,
-          unit,
-          marketPricePerUnit: marketPrice,
-          sellingPricePerUnit: sellingPrice,
+          quantityAvailable: numericQuantity,
+          unit: unit.trim() || 'units',
+          marketPricePerUnit: numericMarketPrice,
+          sellingPricePerUnit: numericSellingPrice,
           allowPartialPickup,
           clearanceMode,
           clearanceDiscountPercent: 10,
           invoiceVerified,
           siteName: siteName.trim() || currentUser?.siteName || 'Completed Residence',
           ownerName: ownerName.trim() || currentUser?.name || 'Site Owner',
-          address,
+          address: address.trim(),
           lat: ownerCoords.lat,
           lng: ownerCoords.lng,
-          pickupWindow,
+          pickupWindow: pickupWindow.trim(),
           imageUrl: primaryImage,
           images: imagesToSend,
-          weightKgPerUnit,
-          co2KgPerUnit,
+          weightKgPerUnit: Number(weightKgPerUnit) > 0 ? Number(weightKgPerUnit) : 18,
+          co2KgPerUnit: Number(co2KgPerUnit) > 0 ? Number(co2KgPerUnit) : 15,
         }),
       });
 
@@ -385,6 +368,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
       }
 
       onDeployed(payload.listing);
+      resetFormFields();
       setDeployFeedback(
         `Deployed "${payload.listing.title}" into ${getCompartmentMeta(payload.listing.compartment).label} with live map pin.`
       );
@@ -429,13 +413,20 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
             </div>
 
             <div className="mt-3 flex items-center gap-4">
-              <div className="relative h-24 w-32 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-                <img
-                  src={previewUrl}
-                  alt="Material preview for scanning"
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
+              <div className="relative flex h-24 w-32 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50">
+                {previewUrl ? (
+                  <img
+                    src={previewUrl}
+                    alt="Material preview for scanning"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-1 text-slate-400">
+                    <ImageIcon className="h-5 w-5" aria-hidden="true" />
+                    <span className="text-[10px] font-medium">No photo</span>
+                  </div>
+                )}
               </div>
               <div className="flex flex-1 flex-col gap-2">
                 <input
@@ -464,7 +455,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#15803d] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#166534] disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{scanning ? 'Scanning...' : 'Upload / Snap Photo'}</span>
+                  <span>{scanning ? 'Analyzing...' : 'Upload / Snap Photo'}</span>
                 </button>
                 <div className="flex gap-2">
                   <label htmlFor="scan-note-input" className="sr-only">
@@ -487,7 +478,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-45 whitespace-nowrap shrink-0"
                   >
                     <Sparkles className="h-3 w-3 text-[#15803d]" aria-hidden="true" />
-                    <span>Analyze</span>
+                    <span>Analyze Price</span>
                   </button>
                 </div>
               </div>
@@ -508,37 +499,42 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   </button>
                 )}
               </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {galleryImages.map((imgUrl, idx) => {
-                  const isPrimary = imgUrl === previewUrl;
-                  return (
-                    <div
-                      key={`${imgUrl.slice(0, 40)}-${idx}`}
-                      className={`relative h-12 w-16 overflow-hidden rounded border ${
-                        isPrimary ? 'border-[#15803d] ring-1 ring-[#15803d]' : 'border-slate-200'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setPreviewUrl(imgUrl)}
-                        aria-label={`Select photo ${idx + 1} as primary`}
-                        className="h-full w-full"
+              {galleryImages.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {galleryImages.map((imgUrl, idx) => {
+                    const isPrimary = imgUrl === previewUrl;
+                    return (
+                      <div
+                        key={`${imgUrl.slice(0, 40)}-${idx}`}
+                        className={`relative h-12 w-16 overflow-hidden rounded border ${
+                          isPrimary ? 'border-[#15803d] ring-1 ring-[#15803d]' : 'border-slate-200'
+                        }`}
                       >
-                        <img
-                          src={imgUrl}
-                          alt={`Material photo ${idx + 1}`}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      </button>
-                      {galleryImages.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewUrl(imgUrl)}
+                          aria-label={`Select photo ${idx + 1} as primary`}
+                          className="h-full w-full"
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={`Material photo ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
                         <button
                           type="button"
                           aria-label={`Remove photo ${idx + 1}`}
                           onClick={() => {
                             const next = galleryImages.filter((_, i) => i !== idx);
                             setGalleryImages(next);
-                            if (isPrimary && next[0]) {
+                            if (next.length === 0) {
+                              setPreviewUrl('');
+                              setUploadedBase64('');
+                              setAiMarketPriceRange(null);
+                              setScanStatus(null);
+                            } else if (isPrimary && next[0]) {
                               setPreviewUrl(next[0]);
                             }
                           }}
@@ -546,32 +542,11 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                         >
                           <X className="h-2.5 w-2.5" aria-hidden="true" />
                         </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Quick 1-click real image scan triggers */}
-            <div className="mt-3 border-t border-slate-200 pt-3">
-              <p className="text-[11px] font-medium text-slate-500">
-                Quick-test AI vision scan with site sample photos:
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {SAMPLE_SITE_SCANS.map((sample) => (
-                  <button
-                    key={sample.label}
-                    type="button"
-                    disabled={scanning}
-                    onClick={() => void handleSampleScan(sample)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:border-[#15803d] hover:bg-[#eef7f1] hover:text-[#15803d] disabled:opacity-50 whitespace-nowrap shrink-0"
-                  >
-                    <Upload className="h-3 w-3 text-[#15803d]" aria-hidden="true" />
-                    <span>{sample.label}</span>
-                  </button>
-                ))}
-              </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {scanStatus && (
@@ -592,6 +567,39 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
               </div>
             )}
 
+            {/* Gemini AI Market Price Range Result */}
+            <div
+              aria-label="Gemini AI market selling price range"
+              className="mt-3 rounded-xl border border-[#cde3d7] bg-white p-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14283a]">
+                  <TrendingUp className="h-3.5 w-3.5 text-[#15803d]" aria-hidden="true" />
+                  <span>AI Market Price Range</span>
+                </span>
+                <span className="rounded bg-[#eef7f1] px-2 py-0.5 text-[10px] font-semibold text-[#15803d]">
+                  Gemini AI
+                </span>
+              </div>
+              {aiMarketPriceRange ? (
+                <div className="mt-2">
+                  <p className="text-lg font-extrabold text-[#15803d] tabular-nums">
+                    {formatInr(aiMarketPriceRange.min)} – {formatInr(aiMarketPriceRange.max)}
+                    <span className="ml-1 text-xs font-medium text-slate-600">
+                      / {unit || 'unit'}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Estimated market price range in India where this item sells.
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Upload a photo of your material to analyze the market selling price range with Gemini AI.
+                </p>
+              )}
+            </div>
+
             {/* Direct Sell Image Price Card: Today's Price & Your Sell Price */}
             <div
               aria-label="Today's market price and selling price"
@@ -602,7 +610,9 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   Today&apos;s Price &amp; Your Sell Price
                 </span>
                 <span className="rounded bg-[#dff2e7] px-2 py-0.5 text-[10px] font-bold text-[#15803d] tabular-nums">
-                  {pricing.discountPercent}% off today&apos;s rate
+                  {hasMarketPrice && hasSellingPrice
+                    ? `${pricing.discountPercent}% off today's rate`
+                    : 'Enter prices'}
                 </span>
               </div>
 
@@ -619,15 +629,10 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                     type="number"
                     min={1}
                     step="1"
+                    placeholder="0"
                     value={marketPrice}
-                    onChange={(e) => {
-                      const nextMarket = Math.max(1, Number(e.target.value) || 1);
-                      setMarketPrice(nextMarket);
-                      if (sellingPrice > nextMarket) {
-                        setSellingPrice(roundCurrency(nextMarket * 0.7));
-                      }
-                    }}
-                    className="mt-1 w-full rounded-lg border border-[#d6e4dd] bg-white px-2.5 py-1.5 text-sm font-bold text-[#172536] tabular-nums focus:border-[#15803d] focus:outline-none"
+                    onChange={(e) => setMarketPrice(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#d6e4dd] bg-white px-2.5 py-1.5 text-sm font-bold text-[#172536] placeholder:text-slate-400 tabular-nums focus:border-[#15803d] focus:outline-none"
                   />
                 </div>
 
@@ -643,9 +648,10 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                     type="number"
                     min={0}
                     step="1"
+                    placeholder="0"
                     value={sellingPrice}
-                    onChange={(e) => setSellingPrice(Math.max(0, Number(e.target.value) || 0))}
-                    className="mt-1 w-full rounded-lg border border-[#15803d]/40 bg-white px-2.5 py-1.5 text-sm font-bold text-[#15803d] tabular-nums focus:border-[#15803d] focus:outline-none"
+                    onChange={(e) => setSellingPrice(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#15803d]/40 bg-white px-2.5 py-1.5 text-sm font-bold text-[#15803d] placeholder:text-slate-400 tabular-nums focus:border-[#15803d] focus:outline-none"
                   />
                 </div>
 
@@ -661,19 +667,28 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                     type="number"
                     min={1}
                     max={5000}
+                    placeholder="0"
                     value={quantity}
-                    onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-                    className="mt-1 w-full rounded-lg border border-[#d6e4dd] bg-white px-2.5 py-1.5 text-sm font-bold text-[#172536] tabular-nums focus:border-[#15803d] focus:outline-none"
+                    onChange={(e) => setQuantity(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#d6e4dd] bg-white px-2.5 py-1.5 text-sm font-bold text-[#172536] placeholder:text-slate-400 tabular-nums focus:border-[#15803d] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#d8eae0] pt-2 text-[11px] text-[#39495a] tabular-nums">
                 <span>
-                  Today&apos;s Market Value: <del className="text-[#7c8c99]">{formatInr(pricing.marketTotal)}</del>
+                  Today&apos;s Market Value:{' '}
+                  {hasMarketPrice && numericQuantity > 0 ? (
+                    <del className="text-[#7c8c99]">{formatInr(pricing.marketTotal)}</del>
+                  ) : (
+                    <span className="text-[#7c8c99]">—</span>
+                  )}
                 </span>
                 <span className="font-bold text-[#14283a]">
-                  Total You Receive: <span className="text-[#15803d]">{formatInr(pricing.buyerTotal)}</span>
+                  Total You Receive:{' '}
+                  <span className="text-[#15803d]">
+                    {hasSellingPrice && numericQuantity > 0 ? formatInr(pricing.buyerTotal) : '—'}
+                  </span>
                 </span>
               </div>
             </div>
@@ -687,7 +702,11 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                 <span>2. Destination Compartment</span>
               </h3>
               <span className="text-xs font-semibold text-[#15803d]">
-                {routedHighlight === compartment ? 'Auto-Matched' : 'Selected'}
+                {!compartment
+                  ? 'Select one'
+                  : routedHighlight === compartment
+                    ? 'Auto-Matched'
+                    : 'Selected'}
               </span>
             </div>
 
@@ -698,12 +717,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   <button
                     key={comp.id}
                     type="button"
-                    onClick={() => {
-                      setCompartment(comp.id);
-                      if (!uploadedBase64) {
-                        setPreviewUrl(comp.imageUrl);
-                      }
-                    }}
+                    onClick={() => setCompartment(comp.id)}
                     aria-pressed={active}
                     className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-left transition-colors ${
                       active
@@ -747,7 +761,8 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-[#15803d] focus:outline-none"
+                  placeholder="e.g. OPC 53 Cement Bags (50kg)"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"
                 />
               </div>
 
@@ -781,16 +796,18 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                     type="number"
                     min={1}
                     max={5000}
+                    placeholder="Qty"
                     value={quantity}
-                    onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-28 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[#15803d] focus:outline-none"
+                    onChange={(e) => setQuantity(e.target.value)}
+                    className="w-28 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#15803d] focus:outline-none"
                   />
                   <input
                     type="text"
                     aria-label="Unit of measure"
+                    placeholder="Unit (e.g. bags, kg)"
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#15803d] focus:outline-none"
+                    className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"
                   />
                 </div>
               </div>
@@ -805,9 +822,10 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                 <select
                   id="owner-condition"
                   value={conditionGrade}
-                  onChange={(e) => setConditionGrade(e.target.value as ConditionGrade)}
+                  onChange={(e) => setConditionGrade(e.target.value as ConditionGrade | '')}
                   className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#15803d] focus:outline-none"
                 >
+                  <option value="">Select condition</option>
                   <option value="Brand New">Brand New</option>
                   <option value="Unused Surplus">Unused Surplus</option>
                   <option value="Slightly Used">Slightly Used</option>
@@ -827,15 +845,10 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   type="number"
                   step="1"
                   min={1}
+                  placeholder="Enter market price"
                   value={marketPrice}
-                  onChange={(e) => {
-                    const nextMarket = Math.max(1, Number(e.target.value) || 1);
-                    setMarketPrice(nextMarket);
-                    if (sellingPrice > nextMarket) {
-                      setSellingPrice(roundCurrency(nextMarket * 0.7));
-                    }
-                  }}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[#15803d] focus:outline-none"
+                  onChange={(e) => setMarketPrice(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#15803d] focus:outline-none"
                 />
               </div>
 
@@ -851,9 +864,10 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   type="number"
                   step="1"
                   min={0}
+                  placeholder="Enter selling price"
                   value={sellingPrice}
-                  onChange={(e) => setSellingPrice(Math.max(0, Number(e.target.value) || 0))}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-[#15803d] focus:outline-none"
+                  onChange={(e) => setSellingPrice(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 tabular-nums focus:border-[#15803d] focus:outline-none"
                 />
               </div>
             </div>
@@ -862,51 +876,68 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
             <div className="mt-4 rounded-xl border border-emerald-200 bg-[#eef7f1] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-emerald-950">
-                  Recommended for {conditionGrade}:{' '}
-                  <strong className="tabular-nums">
-                    {formatInr(recommendedRange.minPrice)} – {formatInr(recommendedRange.maxPrice)}
-                  </strong>
+                  {recommendedRange ? (
+                    <>
+                      Recommended for {conditionGrade}:{' '}
+                      <strong className="tabular-nums">
+                        {formatInr(recommendedRange.minPrice)} – {formatInr(recommendedRange.maxPrice)}
+                      </strong>
+                    </>
+                  ) : (
+                    'Enter market price and condition for a resale recommendation'
+                  )}
                 </span>
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setSellingPrice(recommendedRange.suggestedPrice)}
-                    className="rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#15803d] hover:bg-emerald-50"
-                  >
-                    Apply Suggested ({formatInr(recommendedRange.suggestedPrice)})
-                  </button>
-                  <span className="font-semibold text-[#15803d] tabular-nums">
-                    {pricing.discountPercent}% off · {pricing.recoveryLabel}
-                  </span>
-                </div>
+                {recommendedRange && (
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setSellingPrice(String(recommendedRange.suggestedPrice))}
+                      className="rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#15803d] hover:bg-emerald-50"
+                    >
+                      Apply Suggested ({formatInr(recommendedRange.suggestedPrice)})
+                    </button>
+                    <span className="font-semibold text-[#15803d] tabular-nums">
+                      {pricing.discountPercent}% off · {pricing.recoveryLabel}
+                    </span>
+                  </div>
+                )}
               </div>
               <input
                 type="range"
                 aria-label="Adjust selling price relative to market price"
-                min={Math.round(Math.max(1, marketPrice * 0.2))}
-                max={Math.round(Math.max(5, marketPrice * 0.95))}
-                step={marketPrice < 100 ? 1 : 5}
-                value={Math.min(marketPrice * 0.95, sellingPrice)}
-                onChange={(e) => setSellingPrice(roundCurrency(Number(e.target.value)))}
-                className="mt-3 w-full accent-[#15803d]"
+                disabled={!hasMarketPrice}
+                min={hasMarketPrice ? Math.round(Math.max(1, numericMarketPrice * 0.2)) : 0}
+                max={hasMarketPrice ? Math.round(Math.max(5, numericMarketPrice * 0.95)) : 100}
+                step={numericMarketPrice < 100 ? 1 : 5}
+                value={
+                  hasMarketPrice
+                    ? Math.min(numericMarketPrice * 0.95, numericSellingPrice)
+                    : 0
+                }
+                onChange={(e) => setSellingPrice(String(roundCurrency(Number(e.target.value))))}
+                className="mt-3 w-full accent-[#15803d] disabled:opacity-40"
               />
               <div className="mt-3 grid grid-cols-3 gap-3 border-t border-emerald-200 pt-3 text-xs">
                 <div>
                   <p className="text-slate-600">Market Lot Value</p>
                   <p className="mt-0.5 font-semibold text-slate-500 line-through tabular-nums">
-                    {formatInr(pricing.marketTotal)}
+                    {hasMarketPrice && numericQuantity > 0 ? formatInr(pricing.marketTotal) : '—'}
                   </p>
                 </div>
                 <div>
-                  <p className="text-slate-600">Your Payout ({quantity} {unit})</p>
+                  <p className="text-slate-600">
+                    Your Payout ({numericQuantity > 0 ? numericQuantity : 0} {unit || 'units'})
+                  </p>
                   <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
-                    {formatInr(pricing.buyerTotal)}
+                    {hasSellingPrice && numericQuantity > 0 ? formatInr(pricing.buyerTotal) : '—'}
                   </p>
                 </div>
                 <div>
                   <p className="text-slate-600">Buyer Cash Saved</p>
                   <p className="mt-0.5 font-semibold text-[#15803d] tabular-nums">
-                    {formatInr(pricing.buyerSavingsTotal)}
+                    {hasMarketPrice && hasSellingPrice && numericQuantity > 0
+                      ? formatInr(pricing.buyerSavingsTotal)
+                      : '—'}
                   </p>
                 </div>
               </div>
@@ -982,7 +1013,8 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   type="text"
                   value={siteName}
                   onChange={(e) => setSiteName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
+                  placeholder="e.g. Sunrise Residency"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"
                 />
               </div>
               <div>
@@ -994,7 +1026,8 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   type="text"
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
+                  placeholder="e.g. Rajesh Kumar"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"
                 />
               </div>
               <div>
@@ -1006,7 +1039,8 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
+                  placeholder="e.g. Indiranagar 2nd Stage, Bengaluru"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"
                 />
               </div>
               <div>
@@ -1018,14 +1052,17 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   type="text"
                   value={pickupWindow}
                   onChange={(e) => setPickupWindow(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#15803d] focus:outline-none"
+                  placeholder="e.g. Today 2:00 PM – 6:30 PM"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#15803d] focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
               <p className="font-mono text-xs text-slate-500 tabular-nums">
-                Pinned Coordinates: {ownerCoords.lat.toFixed(4)}, {ownerCoords.lng.toFixed(4)}
+                {ownerCoords
+                  ? `Pinned Coordinates: ${ownerCoords.lat.toFixed(4)}, ${ownerCoords.lng.toFixed(4)}`
+                  : 'Site Coordinates: Not pinned yet'}
               </p>
               <button
                 type="submit"
