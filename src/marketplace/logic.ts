@@ -122,7 +122,7 @@ export function routeMaterialToCompartment(
     return 'flooring';
   }
   if (
-    /(timber|wood|plywood|pine|plank|lumber|stud|door|batten|veneer|mdf|carpentry)/.test(
+    /(timber|wood|plywood|pine|plank|lumber|stud|door|batten|veneer|mdf|carpentry|cabinet|drawer|handle|knob|hinge|latch|furniture)/.test(
       haystack
     )
   ) {

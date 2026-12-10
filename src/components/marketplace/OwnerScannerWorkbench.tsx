@@ -37,28 +37,50 @@ interface OwnerScannerWorkbenchProps {
   authToken: string | null;
 }
 
+function extractMimeFromDataUrl(dataUrl: string): string {
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+  return match?.[1] || 'image/jpeg';
+}
+
 async function compressDataUrl(dataUrl: string): Promise<{ base64: string; mimeType: string }> {
+  const fallbackMime = extractMimeFromDataUrl(dataUrl);
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: { base64: string; mimeType: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = window.setTimeout(
+      () => finish({ base64: dataUrl, mimeType: fallbackMime }),
+      3000
+    );
+
     const img = new Image();
     img.onload = () => {
-      const maxDim = 640;
-      const width = img.naturalWidth || 640;
-      const height = img.naturalHeight || 480;
-      const scale = Math.min(1, maxDim / Math.max(width, height));
-      const targetW = Math.max(1, Math.round(width * scale));
-      const targetH = Math.max(1, Math.round(height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve({ base64: canvas.toDataURL('image/jpeg', 0.78), mimeType: 'image/jpeg' });
-        return;
+      try {
+        const maxDim = 640;
+        const width = img.naturalWidth || 640;
+        const height = img.naturalHeight || 480;
+        const scale = Math.min(1, maxDim / Math.max(width, height));
+        const targetW = Math.max(1, Math.round(width * scale));
+        const targetH = Math.max(1, Math.round(height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          finish({ base64: canvas.toDataURL('image/jpeg', 0.78), mimeType: 'image/jpeg' });
+          return;
+        }
+      } catch {
+        // Fall back to original data URL if canvas export fails
       }
-      resolve({ base64: dataUrl, mimeType: 'image/jpeg' });
+      finish({ base64: dataUrl, mimeType: fallbackMime });
     };
-    img.onerror = () => resolve({ base64: dataUrl, mimeType: 'image/jpeg' });
+    img.onerror = () => finish({ base64: dataUrl, mimeType: fallbackMime });
     img.src = dataUrl;
   });
 }
@@ -130,7 +152,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
       ? getRecommendedPriceForCondition(numericMarketPrice, conditionGrade)
       : null;
 
-  const runGeminiScan = async (
+  const runAiScan = async (
     base64: string,
     mimeType: string,
     noteText: string,
@@ -138,7 +160,9 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
   ) => {
     setScanning(true);
     setScanError(null);
-    setScanStatus('Analyzing material photo and market selling price range with Gemini AI...');
+    setScanStatus('Analyzing material photo and market selling price range with AI...');
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 60_000);
     try {
       const response = await fetch('/api/scan-material', {
         method: 'POST',
@@ -148,11 +172,24 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
           mimeType,
           note: noteText,
         }),
+        signal: controller.signal,
       });
 
-      const payload = (await response.json()) as ScanMaterialResult & { error?: string };
-      if (!response.ok) {
-        throw new Error(payload.error || 'Material scan failed.');
+      const rawText = await response.text();
+      let payload: (ScanMaterialResult & { error?: string }) | null = null;
+      try {
+        payload = JSON.parse(rawText) as ScanMaterialResult & { error?: string };
+      } catch {
+        payload = null;
+      }
+
+      if (!response.ok || !payload) {
+        throw new Error(
+          payload?.error ||
+            (response.ok
+              ? 'Unexpected response from AI scanner.'
+              : `Material scan failed (HTTP ${response.status}).`)
+        );
       }
 
       setTitle(payload.materialName);
@@ -182,18 +219,24 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
       );
     } catch (err: unknown) {
       setScanStatus(null);
-      setScanError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to scan product right now.'
-      );
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setScanError('AI analysis timed out. Please click "Analyze Price" to retry.');
+      } else {
+        setScanError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to scan product right now.'
+        );
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setScanning(false);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []).slice(0, 5);
+    e.target.value = '';
     if (files.length === 0) return;
 
     files.forEach((file, idx) => {
@@ -207,11 +250,11 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
             : Array.from(new Set([...prev, dataUrl])).slice(0, 5)
         );
         if (idx === 0) {
+          setPreviewUrl(dataUrl);
           const compressed = await compressDataUrl(dataUrl);
           setUploadedBase64(compressed.base64);
           setUploadedMimeType(compressed.mimeType);
-          setPreviewUrl(dataUrl);
-          void runGeminiScan(compressed.base64, compressed.mimeType, scanNote, dataUrl);
+          void runAiScan(compressed.base64, compressed.mimeType, scanNote, dataUrl);
         }
       };
       reader.readAsDataURL(file);
@@ -220,20 +263,26 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
 
   const handleAddGalleryPhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []).slice(0, 5);
-    files.forEach((file) => {
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const shouldAutoAnalyze = !uploadedBase64;
+    files.forEach((file, idx) => {
       const reader = new FileReader();
-      reader.onloadend = () => {
+      reader.onloadend = async () => {
         const dataUrl = String(reader.result ?? '');
         if (!dataUrl) return;
-        setGalleryImages((prev) => {
-          const next = Array.from(new Set([...prev, dataUrl])).slice(0, 5);
-          return next;
-        });
+        setGalleryImages((prev) => Array.from(new Set([...prev, dataUrl])).slice(0, 5));
         setPreviewUrl((prev) => prev || dataUrl);
+        if (shouldAutoAnalyze && idx === 0) {
+          const compressed = await compressDataUrl(dataUrl);
+          setUploadedBase64(compressed.base64);
+          setUploadedMimeType(compressed.mimeType);
+          void runAiScan(compressed.base64, compressed.mimeType, scanNote, dataUrl);
+        }
       };
       reader.readAsDataURL(file);
     });
-    e.target.value = '';
   };
 
   const handleCaptureGps = () => {
@@ -472,7 +521,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      void runGeminiScan(uploadedBase64, uploadedMimeType, scanNote)
+                      void runAiScan(uploadedBase64, uploadedMimeType, scanNote)
                     }
                     disabled={scanning || (!uploadedBase64 && !scanNote.trim())}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-45 whitespace-nowrap shrink-0"
@@ -567,9 +616,9 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
               </div>
             )}
 
-            {/* Gemini AI Market Price Range Result */}
+            {/* AI Market Price Range Result */}
             <div
-              aria-label="Gemini AI market selling price range"
+              aria-label="AI market selling price range"
               className="mt-3 rounded-xl border border-[#cde3d7] bg-white p-3.5"
             >
               <div className="flex items-center justify-between gap-2">
@@ -578,7 +627,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                   <span>AI Market Price Range</span>
                 </span>
                 <span className="rounded bg-[#eef7f1] px-2 py-0.5 text-[10px] font-semibold text-[#15803d]">
-                  Gemini AI
+                  OpenRouter AI
                 </span>
               </div>
               {aiMarketPriceRange ? (
@@ -595,7 +644,7 @@ export const OwnerScannerWorkbench: React.FC<OwnerScannerWorkbenchProps> = ({
                 </div>
               ) : (
                 <p className="mt-1.5 text-[11px] text-slate-500">
-                  Upload a photo of your material to analyze the market selling price range with Gemini AI.
+                  Upload a photo of your material to analyze the market selling price range with AI.
                 </p>
               )}
             </div>

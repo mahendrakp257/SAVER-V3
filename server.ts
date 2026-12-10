@@ -4,7 +4,6 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import {
   calculateDistanceKm,
@@ -1150,101 +1149,160 @@ async function startServer() {
       return;
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey =
+      process.env.OPEN_ROUTER_KEY?.trim() || process.env.OPENROUTER_API_KEY?.trim();
     if (!apiKey) {
       res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured. Check Settings > Secrets to enable AI scanning.',
+        error: 'OPEN_ROUTER_KEY is not configured in .env to enable AI scanning.',
       });
       return;
     }
 
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
-
-      const parts: Array<
-        { inlineData: { mimeType: string; data: string } } | { text: string }
-      > = [];
-      if (imageBase64) {
-        const cleanBase64 = imageBase64.includes(',')
-          ? imageBase64.split(',')[1]
-          : imageBase64;
-        parts.push({
-          inlineData: {
-            mimeType,
-            data: cleanBase64,
-          },
-        });
-      }
-
-      parts.push({
-        text: `Inspect this leftover construction site material${note ? ` (owner note: "${note}")` : ''}.
-Classify it into one exact compartment ID:
+      const userContent: Array<
+        | { type: 'text'; text: string }
+        | { type: 'image_url'; image_url: { url: string } }
+      > = [
+        {
+          type: 'text',
+          text: `Inspect this leftover construction, renovation, or building hardware material${note ? ` (owner note: "${note}")` : ''}.
+Identify the exact item (e.g., cement bags, TMT rebar, tiles, pipes, cables, paint, cabinet/door handles, hinges, locks, plywood, fixtures, etc.).
+Classify "compartment" strictly as one of:
 - "masonry" (cement bags, bricks, sand, AAC concrete blocks, mortar)
-- "carpentry" (pine lumber, framing wood, plywood sheets, doors, shuttering)
+- "carpentry" (pine lumber, framing wood, plywood sheets, doors, shuttering, cabinet/door handles & wood hardware)
 - "flooring" (ceramic/porcelain tiles, marble, granite, exterior pavers)
 - "plumbing" (PVC/CPVC pipes, taps, brass valves, bathroom fittings)
 - "electrical" (FR copper cables, switches, sockets, breakers, lighting fixtures)
 - "painting" (interior/exterior emulsion paint, primers, wall putty, rollers)
-- "other" (TMT steel rebar, structural angles, steel beams, mesh, hardware)
-Classify conditionGrade strictly into one of: "Brand New", "Unused Surplus", "Slightly Used", or "Reusable".
-Analyze the item in the photo and estimate the Indian market retail selling price range per unit in Indian Rupees (INR):
+- "other" (TMT steel rebar, structural angles, steel beams, mesh, metal hardware, fasteners)
+Classify "conditionGrade" strictly as one of: "Brand New", "Unused Surplus", "Slightly Used", or "Reusable".
+Estimate realistic Indian market retail selling price range per unit in Indian Rupees (INR) — NEVER USD:
 - "marketPriceMin": lowest typical market selling price per unit in India (INR)
 - "marketPriceMax": highest typical market selling price per unit in India (INR)
 - "currentMarketPrice": typical midpoint market selling price per unit in India (INR)
 - "recommendedResalePrice": competitive discounted surplus selling price per unit in INR
-Also estimate approximate quantity visible, weight per unit (kg), and embodied CO2 saved per unit (kg).`,
-      });
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-        config: {
-          systemInstruction:
-            'You are an Indian construction quantity surveyor for SAVER, an Indian surplus building materials resale platform. Return strictly accurate JSON matching the schema with prices in Indian Rupees (INR).',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              materialName: { type: Type.STRING },
-              compartment: { type: Type.STRING },
-              detectedQuantity: { type: Type.INTEGER },
-              unit: { type: Type.STRING },
-              conditionGrade: { type: Type.STRING },
-              marketPriceMin: { type: Type.NUMBER },
-              marketPriceMax: { type: Type.NUMBER },
-              currentMarketPrice: { type: Type.NUMBER },
-              recommendedResalePrice: { type: Type.NUMBER },
-              weightKgPerUnit: { type: Type.NUMBER },
-              co2KgPerUnit: { type: Type.NUMBER },
-              confidenceNote: { type: Type.STRING },
-            },
-            required: [
-              'materialName',
-              'compartment',
-              'detectedQuantity',
-              'unit',
-              'conditionGrade',
-              'marketPriceMin',
-              'marketPriceMax',
-              'currentMarketPrice',
-              'recommendedResalePrice',
-              'weightKgPerUnit',
-              'co2KgPerUnit',
-              'confidenceNote',
-            ],
-          },
+Return ONLY a valid raw JSON object with exact keys:
+materialName, compartment, detectedQuantity, unit, conditionGrade, marketPriceMin, marketPriceMax, currentMarketPrice, recommendedResalePrice, weightKgPerUnit, co2KgPerUnit, confidenceNote.`,
         },
-      });
+      ];
 
-      const rawJson = (response.text ?? '{}').trim();
-      const parsed = JSON.parse(rawJson) as Partial<ScanMaterialResult>;
+      if (imageBase64) {
+        const imageDataUrl = imageBase64.startsWith('data:')
+          ? imageBase64
+          : `data:${mimeType};base64,${imageBase64}`;
+        userContent.push({
+          type: 'image_url',
+          image_url: { url: imageDataUrl },
+        });
+      }
+
+      const customModel = process.env.OPEN_ROUTER_MODEL?.trim();
+      const candidateModels = Array.from(
+        new Set([
+          ...(customModel ? [customModel] : []),
+          'nvidia/nemotron-3.5-super-vl:free',
+          'google/gemma-4-26b-a4b-it:free',
+          'google/gemma-4-31b-it:free',
+          'particle-ai/particle-1:free',
+          'openrouter/free',
+        ])
+      );
+
+      let responseText = '';
+      let lastModelError: unknown = null;
+
+      for (const model of candidateModels) {
+        const controller = new AbortController();
+        const timerId = setTimeout(() => controller.abort(), 16_000);
+        try {
+          const orResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+              'HTTP-Referer': 'http://localhost:3000',
+              'X-Title': 'SAVER Marketplace',
+            },
+            body: JSON.stringify({
+              model,
+              temperature: 0.2,
+              messages: [
+                {
+                  role: 'system',
+                  content:
+                    'You are an Indian construction quantity surveyor for SAVER, an Indian surplus building materials resale platform. Always estimate prices in Indian Rupees (INR) matching Indian hardware and construction market rates. Output ONLY a raw JSON object with no markdown fences or extra text.',
+                },
+                {
+                  role: 'user',
+                  content: userContent,
+                },
+              ],
+            }),
+            signal: controller.signal,
+          });
+
+          const rawBody = await orResponse.text();
+          if (!orResponse.ok) {
+            let errMsg = `OpenRouter ${model} failed (HTTP ${orResponse.status})`;
+            try {
+              const errJson = JSON.parse(rawBody) as { error?: { message?: string } };
+              if (errJson?.error?.message) errMsg = errJson.error.message;
+            } catch {
+              // keep HTTP error summary
+            }
+            throw new Error(errMsg);
+          }
+
+          const completion = JSON.parse(rawBody) as {
+            choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+          };
+          const rawContent = completion.choices?.[0]?.message?.content;
+          const contentText =
+            typeof rawContent === 'string'
+              ? rawContent.trim()
+              : Array.isArray(rawContent)
+                ? rawContent
+                    .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+                    .join('')
+                    .trim()
+                : '';
+
+          if (!contentText) {
+            throw new Error(`Empty response from ${model}.`);
+          }
+
+          const jsonCandidate = contentText
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const firstBrace = jsonCandidate.indexOf('{');
+          const lastBrace = jsonCandidate.lastIndexOf('}');
+          const extracted =
+            firstBrace !== -1 && lastBrace > firstBrace
+              ? jsonCandidate.slice(firstBrace, lastBrace + 1)
+              : jsonCandidate;
+
+          JSON.parse(extracted);
+          responseText = extracted;
+          break;
+        } catch (err) {
+          lastModelError = err;
+          console.warn(
+            `OpenRouter scan fallback from ${model}:`,
+            err instanceof Error ? err.message : err
+          );
+        } finally {
+          clearTimeout(timerId);
+        }
+      }
+
+      if (!responseText) {
+        throw lastModelError instanceof Error
+          ? lastModelError
+          : new Error('Unable to analyze material with OpenRouter API.');
+      }
+
+      const parsed = JSON.parse(responseText) as Partial<ScanMaterialResult>;
 
       const materialName =
         typeof parsed.materialName === 'string' && parsed.materialName.trim()
@@ -1321,9 +1379,17 @@ Also estimate approximate quantity visible, weight per unit (kg), and embodied C
 
       res.json(result);
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to scan material with Gemini API.';
-      console.error('Gemini scan error:', err);
+      let message =
+        err instanceof Error ? err.message : 'Unable to scan material with OpenRouter API.';
+      try {
+        const parsedErr = JSON.parse(message) as { error?: { message?: string } };
+        if (parsedErr?.error?.message) {
+          message = parsedErr.error.message;
+        }
+      } catch {
+        // Not a JSON-wrapped error string
+      }
+      console.error('OpenRouter scan error:', err);
       res.status(502).json({ error: message });
     }
   });
